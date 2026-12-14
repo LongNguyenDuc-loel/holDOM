@@ -1,0 +1,188 @@
+(() => {
+  if (globalThis.HolDOMStrings) return;
+
+const COPY = {
+  brand: {
+    tagline: "Your boss thinks you're checking metrics.",
+    footer: "No DOM elements were physically harmed. Emotionally? Unclear.",
+    settingsFooter: "holDOM · Local playback · Questionable decisions",
+  },
+
+  tabs: {
+    play: "Play",
+    display: "Display",
+    settings: "Settings",
+    history: "Evidence",
+  },
+
+  play: {
+    eyebrow: "PRODUCTIVITY IS A SOCIAL CONSTRUCT",
+    headline: ":D",
+
+    step1: "01 — Item here",
+
+    freedoomTitle: "Freedoom-mostly 4 demo",
+    freedoomSub: "D**M has proprietary assets, and I have half a bowl of noodles left.",
+
+    videoTitle: "Local video",
+    videoSub: "Import Bad Apple. Acquire a billion views. Retire at 23. :]",
+
+    hintDoom: "No setup. Go forth and make questionable decisions.",
+    hintRetro: "Maybe some P*kem*n? I'm not paying their lawyers. :n",
+    hintVideo: "Your boss is behind you. This is not a drill.",
+
+    step2: "02 — Display here",
+
+    pickCardTitle: "Pick an element",
+    targetDefault: "Literally point at something.",
+    targetEmpty: "Any div will do. We're not particularly picky.",
+    targetReady: "Got it, lemme find nearest bin to put it.",
+
+    targetRunningPrefix: "Currently tormenting: ",
+    targetPixelsSuffix: " pixels reconsidering their existence",
+    targetRunningBadge: "Occupied",
+
+    targetPickingLabel: "Looking for an unsuspecting div...",
+    targetPickingCount: "Click something that has done nothing wrong.",
+    targetPickingBadge: "Hunting",
+
+    ctaPickPlay: "and then Play",
+    ctaPickFile: "and then Play(but louder)",
+    ctaReusePlay: "It hasn't suffered enough",
+    ctaReuseFile: "Feed it another file",
+
+    ctaStarting: "Making poor decisions...",
+    ctaOpeningPicker: "Deploying div acquisition technology...",
+  },
+
+  display: {
+    scopeNote: "Default suffering for new tabs. Existing victims suffer independently.",
+
+    previewHead: "Q4 Revenue Forecast",
+    previewSub: "Revenue is temporary. Bad Apple is eternal.",
+    previewFooter: "Simulated suffering. Actual suffering may vary.",
+
+    paletteSection: "Choose the color of suffering",
+    paletteRgb: "RGB",
+    paletteGrayscale: "Grayscale",
+    paletteNative: "Native",
+
+    badgeRgb: "All the colors",
+    badgeGrayscale: "Color subscription expired",
+    badgeNative: "4 GitHub/GitLab only :b otherwise? why so green",
+
+    densityLabel: "Pixel density",
+    densityLow: "Boiled potato",
+    densityHigh: "Chromium memorial service",
+
+    hdModeTitle: "HD",
+    hdModeSub: "Dont squeeze all in 1 pixel please? :b?",
+
+    preserveContentTitle: "Keep original text",
+    preserveGapsTitle: "Keep pixel gaps",
+    maintainAspectTitle: "Preserve aspect",
+  },
+
+  settings: {
+    scopeNote: "Configure the consequences of your actions.",
+
+    sectionLabel: "Hostage management",
+
+    pauseInactiveTitle: "Pause inactive tabs",
+    pauseInactiveSub: "Your CPU also has a family.",
+
+    muteInactiveTitle: "Mute inactive tabs",
+    muteInactiveSub: "Four copies of Bad Apple is not surround sound.",
+
+    stopButton: "Release Hostage & Restore Page",
+  },
+
+  history: {
+    title: "History",
+
+    note: "Latest 10 cuz apparently database is expensive",
+
+    empty: "Nothing yet :DDDD",
+
+    playButton: "uhhh idk play or smth",
+
+    unavailablePrefix: "Here is my love confession to you: ",
+  },
+
+  hud: {
+    thisTabOnly: "Only for this tab",
+
+    pause: "Pause",
+    resume: "Resume",
+
+    pauseTitle: "Grant temporary mercy / Revoke mercy",
+
+    mute: "Mute",
+    unmute: "Unmute",
+    muteTitle: "Silence the evidence / Restore audio",
+
+    controls: "Controls",
+    controlsTitle: "How to operate this questionable machinery",
+
+    changeDisplay: "Change display",
+
+    preview: "Preview",
+    previewTitle: "A functional monitor, for the weak.",
+
+    recent: "Recent",
+    recentTitle: "Previous bad decisions",
+
+    settings: "Settings",
+    settingsTitle: "Adjust the severity of the incident",
+
+    stop: "Stop",
+    stopTitle: "Release hostage & pretend nothing happened",
+
+    pickerIdle: "Click any innocent element. ESC if you've developed a conscience.",
+    pickerHoverPrefix: "Unfortunate candidate: ",
+  },
+
+  runner: {
+    dropRomTitle: "ROM goes here",
+
+    dropRomSub: "SHOCK: Scientists discover that you must put a ROM file here instead of a plane.",
+
+    chooseRom: "Choose ROM File",
+
+    dropVideoTitle: "Feed the div a video",
+
+    dropVideoSub: "100% local playback. I can't even afford a server to steal your data.",
+
+    chooseVideo: "Choose Video File",
+
+    loadWad: "Load .WAD",
+    loadRom: "Load ROM",
+
+    changeVideo: "Change propaganda",
+
+    keys: "Keys",
+    reset: "Reset",
+
+    wadBindingsTitle: "Instructions for demon-related incidents",
+    gamepadBindingsTitle: "Instructions for blaming the controller",
+  },
+};
+
+  function get(path, fallback = "") {
+    let cur = COPY;
+    for (const part of String(path).split(".")) {
+      if (cur && typeof cur === "object" && part in cur) cur = cur[part];
+      else return fallback;
+    }
+    return typeof cur === "string" ? cur : fallback;
+  }
+
+  function apply(root = document) {
+    root.querySelectorAll("[data-copy]").forEach((el) => {
+      const val = get(el.dataset.copy, null);
+      if (val !== null) el.textContent = val;
+    });
+  }
+
+  globalThis.HolDOMStrings = { COPY, get, apply };
+})();

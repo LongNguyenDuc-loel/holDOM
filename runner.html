@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Doom Everywhere Runner</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #doomApp, #retroApp, #videoApp {
+      display: none;
+      width: 100%;
+      height: 100%;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #doomCanvas, #retroCanvas {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      border-radius: 6px;
+      image-rendering: pixelated;
+      object-fit: contain;
+      outline: none;
+      display: block;
+    }
+    #doomMeta, #retroMeta, #videoMeta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      color: #a1a1aa;
+    }
+    #doomActions, #retroActions {
+      display: flex;
+      gap: 4px;
+    }
+    #keysPanel, #retroKeysPanel {
+      display: none;
+      background: #141419;
+      border: 1px solid #2e2e36;
+      border-radius: 6px;
+      padding: 6px 8px;
+      max-height: 150px;
+      overflow-y: auto;
+      font-size: 11px;
+    }
+    #keysPanel.open, #retroKeysPanel.open {
+      display: block;
+    }
+    .keys-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      color: #d4d4d8;
+      font-weight: 700;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .key-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 0;
+      gap: 8px;
+    }
+    .key-row span {
+      color: #d4d4d8;
+    }
+    .key-bind-btn {
+      background: #27272a;
+      color: #fafafa;
+      border: 1px solid #3f3f46;
+      border-radius: 4px;
+      padding: 2px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      cursor: pointer;
+      min-width: 68px;
+      text-align: center;
+    }
+    .key-bind-btn.listening {
+      background: #dc2626;
+      border-color: #ff5247;
+      color: #fff;
+    }
+    #wadName, #retroName, #fileName {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .mini-btn {
+      background: #27272a;
+      color: #f4f4f5;
+      border: 1px solid #3f3f46;
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .mini-btn:hover {
+      background: #3f3f46;
+    }
+    #dropZone, #retroDropZone {
+      flex: 1;
+      border: 1.5px dashed #52525b;
+      border-radius: 6px;
+      background: #141419;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      padding: 14px;
+      text-align: center;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    #dropZone.dragover, #retroDropZone.dragover {
+      border-color: #fafafa;
+      background: #1f1f27;
+    }
+    #dropZone .title, #retroDropZone .title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #fafafa;
+    }
+    #dropZone .sub, #retroDropZone .sub {
+      font-size: 11px;
+      color: #a1a1aa;
+    }
+    #chooseBtn, #chooseRomBtn {
+      background: #fafafa;
+      color: #09090b;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #playerWrap, #retroPlayerWrap {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      gap: 6px;
+      min-height: 0;
+    }
+    #videoEl {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      border-radius: 6px;
+      object-fit: contain;
+    }
+    input[type="file"] {
+      display: none;
+    }
+    button:focus-visible, input:focus-visible { outline:2px solid #ffc05a; outline-offset:3px; }
+    #chooseBtn, #chooseRomBtn { background:#ffc05a; color:#251b0c; }
+    #dropZone.dragover, #retroDropZone.dragover { border-color:#ffc05a; background:#ffc05a0c; }
+    #keysBtn, #retroKeysBtn { display:none; }
+    .key-bind-btn.listening { background:#ffc05a; border-color:#ffc05a; color:#251b0c; }
+    #historyPanel { display:none; height:100%; overflow:auto; padding:4px; }
+    #runnerNotice { display:none; color:#ffb1b9; font-size:11px; padding:6px; }
+    body[data-panel="history"] #historyPanel { display:block; }
+    body[data-panel="history"] #doomApp, body[data-panel="history"] #retroApp, body[data-panel="history"] #videoApp { display:none !important; }
+    body[data-panel="controls"] #doomCanvas, body[data-panel="controls"] #retroCanvas,
+    body[data-panel="controls"] #doomMeta, body[data-panel="controls"] #retroMeta,
+    body[data-panel="controls"] #retroDropZone { display:none !important; }
+    body[data-panel="controls"] #keysPanel, body[data-panel="controls"] #retroKeysPanel { display:block; max-height:none; overflow:auto; }
+    body[data-panel="controls"] #retroPlayerWrap { display:flex; }
+    body[data-panel="player"] #keysPanel, body[data-panel="player"] #retroKeysPanel { display:none; }
+  </style>
+</head>
+<body class="holdom-ui" data-panel="player">
+  <p id="runnerNotice" role="status"></p>
+  <section id="historyPanel" aria-label="Recent files"><div id="runnerHistory"></div></section>
+  <div id="doomApp">
+    <input id="wadInput" type="file" accept=".wad,.iwad" />
+    <canvas id="doomCanvas" width="320" height="200" tabindex="0"></canvas>
+    <div id="doomMeta">
+      <span id="wadName">Loading Freedoom...</span>
+      <div id="doomActions">
+        <button id="keysBtn" class="mini-btn" type="button" data-copy="runner.keys"></button>
+        <button id="wadBtn" class="mini-btn" type="button" data-copy="runner.loadWad"></button>
+      </div>
+    </div>
+    <div id="keysPanel">
+      <div class="keys-header">
+        <span data-copy="runner.wadBindingsTitle"></span>
+        <button id="resetKeysBtn" class="mini-btn" type="button" data-copy="runner.reset"></button>
+      </div>
+      <div id="keysList"></div>
+    </div>
+  </div>
+
+  <div id="retroApp">
+    <input id="romInput" type="file" accept=".gb,.gbc,.gba,.nes" />
+    <div id="retroDropZone">
+      <div class="title" data-copy="runner.dropRomTitle"></div>
+      <div class="sub" data-copy="runner.dropRomSub"></div>
+      <div id="retroError" class="sub" style="color:#f87171;display:none;"></div>
+      <button id="chooseRomBtn" type="button" data-copy="runner.chooseRom"></button>
+    </div>
+    <div id="retroPlayerWrap">
+      <canvas id="retroCanvas" width="160" height="144" tabindex="0"></canvas>
+      <div id="retroMeta">
+        <span id="retroName"></span>
+        <div id="retroActions">
+          <button id="retroKeysBtn" class="mini-btn" type="button" data-copy="runner.keys"></button>
+          <button id="changeRomBtn" class="mini-btn" type="button" data-copy="runner.loadRom"></button>
+        </div>
+      </div>
+      <div id="retroKeysPanel">
+        <div class="keys-header">
+          <span data-copy="runner.gamepadBindingsTitle"></span>
+          <button id="resetRetroKeysBtn" class="mini-btn" type="button" data-copy="runner.reset"></button>
+        </div>
+        <div id="retroKeysList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="videoApp">
+    <input id="fileInput" type="file" accept="video/*" />
+    <div id="dropZone">
+      <div class="title" data-copy="runner.dropVideoTitle"></div>
+      <div class="sub" data-copy="runner.dropVideoSub"></div>
+      <button id="chooseBtn" type="button" data-copy="runner.chooseVideo"></button>
+    </div>
+    <div id="playerWrap">
+      <video id="videoEl" controls loop playsinline></video>
+      <div id="videoMeta">
+        <span id="fileName"></span>
+        <button id="changeBtn" class="mini-btn" type="button" data-copy="runner.changeVideo"></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="strings.js"></script>
+  <script src="ui.js"></script>
+  <script src="history.js"></script>
+  <script src="engine/jsnes.min.js"></script>
+  <script src="engine/binjgb.js"></script>
+  <script type="module" src="runner.js"></script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "holDOM",
+  "version": "1.0.0",
+  "description": "Every website is a screen. Play Freedoom, GB/GBC/GBA/NES ROMs, and local videos on any webpage's DOM.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "holDOM — Every website is a screen.",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "runner.html",
+        "runner.js",
+        "engine/chocolate-doom.js",
+        "engine/chocolate-doom.wasm",
+        "engine/freedoom1.wad",
+        "engine/jsnes.min.js",
+        "engine/binjgb.js",
+        "engine/binjgb.wasm",
+        "engine/vba-gba.js",
+        "engine/vba-gba.wasm",
+        "strings.js",
+        "ui.js",
+        "history.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}

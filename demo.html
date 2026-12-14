@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Doom Everywhere — Contribution Graph Test</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #ffffff;
+      color: #1f2328;
+      max-width: 900px;
+      margin: 40px auto;
+      padding: 0 20px;
+    }
+    h2 { margin-bottom: 6px; }
+    p { color: #59636e; margin-bottom: 20px; font-size: 14px; }
+    .card {
+      border: 1px solid #d0d7de;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 28px;
+      overflow-x: auto;
+    }
+    .contrib-table {
+      border-collapse: separate;
+      border-spacing: 3px;
+    }
+    .contrib-cell {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      background-color: #ededed;
+    }
+    .l1 { background-color: #acd5f2; }
+    .l2 { background-color: #7fa8c9; }
+    .l3 { background-color: #527ba0; }
+    .l4 { background-color: #254e77; }
+  </style>
+</head>
+<body>
+  <h2>Activity (HTML Table Grid — 53×7)</h2>
+  <p>Click <strong>Doom Everywhere</strong> → <strong>Pick Cells / Grid</strong> → click any square below! Toggle <strong>Mode: RGB / Native</strong> in the bottom-right HUD.</p>
+
+  <div class="card">
+    <table class="contrib-table" id="htmlGrid"></table>
+  </div>
+
+  <h2>Activity (SVG Rects — 53×20 High-Res)</h2>
+  <div class="card">
+    <svg id="svgGrid" width="795" height="300"></svg>
+  </div>
+
+  <script>
+    const levels = ["", "", "", "l1", "l2", "l3", "l4"];
+    const table = document.getElementById("htmlGrid");
+    for (let r = 0; r < 7; r++) {
+      const tr = document.createElement("tr");
+      for (let c = 0; c < 53; c++) {
+        const td = document.createElement("td");
+        const lv = levels[Math.floor(Math.random() * levels.length)];
+        td.className = "contrib-cell" + (lv ? " " + lv : "");
+        tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    }
+
+    const svgColors = ["#ededed", "#ededed", "#acd5f2", "#7fa8c9", "#527ba0", "#254e77"];
+    const svg = document.getElementById("svgGrid");
+    const ns = "http://www.w3.org/2000/svg";
+    for (let c = 0; c < 53; c++) {
+      for (let r = 0; r < 20; r++) {
+        const rect = document.createElementNS(ns, "rect");
+        rect.setAttribute("class", "user-contrib-cell");
+        rect.setAttribute("x", c * 15);
+        rect.setAttribute("y", r * 15);
+        rect.setAttribute("width", 12);
+        rect.setAttribute("height", 12);
+        rect.setAttribute("rx", 2);
+        rect.setAttribute("fill", svgColors[Math.floor(Math.random() * svgColors.length)]);
+        svg.appendChild(rect);
+      }
+    }
+  </script>
+</body>
+</html>

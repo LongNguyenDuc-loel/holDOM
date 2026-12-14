@@ -1,0 +1,1132 @@
+HolDOMUI.installStyles();
+const params = new URLSearchParams(window.location.search);
+const modeParam = params.get("mode");
+const engine = modeParam === "video" ? "video" : modeParam === "retro" ? "retro" : "doom";
+globalThis.HolDOMStrings?.apply(document);
+
+const DOOM_SAMPLE_W = 160;
+const DOOM_SAMPLE_H = 100;
+
+const VID_WIDTH = 96;
+const VID_HEIGHT = 72;
+
+const GB_WIDTH = 160;
+const GB_HEIGHT = 144;
+const GB_CPU_TICKS_PER_SEC = 4194304;
+const GB_EVENT_NEW_FRAME = 1;
+const GB_EVENT_UNTIL_TICKS = 4;
+
+const NES_WIDTH = 256;
+const NES_HEIGHT = 240;
+
+const GBA_WIDTH = 240;
+const GBA_HEIGHT = 160;
+
+const DEFAULT_MAIN_CONFIG = [
+  "fullscreen 0",
+  "window_width 320",
+  "window_height 200",
+  "grabmouse 0",
+  "use_mouse 0",
+].join("\n");
+
+const DEFAULT_EXTRA_CONFIG = [
+  "smooth_pixel_scaling 0",
+  "force_software_renderer 1",
+].join("\n");
+
+const DOOM_ACTIONS = [
+  { id: "forward",     label: "Move Forward",  defaultCode: "KeyW",       target: { code: "ArrowUp",     key: "ArrowUp",    keyCode: 38 } },
+  { id: "backward",    label: "Move Backward", defaultCode: "KeyS",       target: { code: "ArrowDown",   key: "ArrowDown",  keyCode: 40 } },
+  { id: "strafeLeft",  label: "Strafe Left",   defaultCode: "KeyA",       target: { code: "Comma",       key: ",",          keyCode: 188 } },
+  { id: "strafeRight", label: "Strafe Right",  defaultCode: "KeyD",       target: { code: "Period",      key: ".",          keyCode: 190 } },
+  { id: "turnLeft",    label: "Turn Left",     defaultCode: "ArrowLeft",  target: { code: "ArrowLeft",   key: "ArrowLeft",  keyCode: 37 } },
+  { id: "turnRight",   label: "Turn Right",    defaultCode: "ArrowRight", target: { code: "ArrowRight",  key: "ArrowRight", keyCode: 39 } },
+  { id: "fire",        label: "Fire / Shoot",  defaultCode: "KeyF",       target: { code: "ControlLeft", key: "Control",    keyCode: 17 } },
+  { id: "use",         label: "Use / Open",    defaultCode: "Space",      target: { code: "Space",       key: " ",          keyCode: 32 } },
+  { id: "run",         label: "Run (Hold)",    defaultCode: "ShiftLeft",  target: { code: "ShiftLeft",   key: "Shift",      keyCode: 16 } },
+];
+
+const RETRO_ACTIONS = [
+  { id: "up",     label: "D-Pad Up",    defaultCode: "ArrowUp" },
+  { id: "down",   label: "D-Pad Down",  defaultCode: "ArrowDown" },
+  { id: "left",   label: "D-Pad Left",  defaultCode: "ArrowLeft" },
+  { id: "right",  label: "D-Pad Right", defaultCode: "ArrowRight" },
+  { id: "a",      label: "Button A",    defaultCode: "KeyZ" },
+  { id: "b",      label: "Button B",    defaultCode: "KeyX" },
+  { id: "l",      label: "L Shoulder",  defaultCode: "KeyQ" },
+  { id: "r",      label: "R Shoulder",  defaultCode: "KeyE" },
+  { id: "start",  label: "Start",       defaultCode: "Enter" },
+  { id: "select", label: "Select",      defaultCode: "ShiftRight" },
+];
+
+const DOOM_BIND_KEY = "doomEverywhere.keybinds.v1";
+const RETRO_BIND_KEY = "doomEverywhere.retroBinds.v1";
+
+let doomBindings = loadBindings(DOOM_ACTIONS, DOOM_BIND_KEY);
+let retroBindings = loadBindings(RETRO_ACTIONS, RETRO_BIND_KEY);
+let listeningActionId = null;
+
+let running = false;
+let paused = false;
+
+// Doom state
+let doomCanvas = null;
+let doomSampleCanvas = null;
+let doomSampleCtx = null;
+let doomTimer = null;
+let doomBooting = false;
+
+// Retro state (GB/GBC via binjgb, GBA via vba-gba, NES via jsnes)
+let retroSystem = null; // "gb" | "gba" | "nes"
+let retroCanvas = null;
+let retroCtx = null;
+let retroImageData = null;
+let retroRafId = null;
+let gbModule = null;
+let gbEmuPtr = 0;
+let gbRomPtr = 0;
+let gbFbPtr = 0;
+let gbLastSec = 0;
+let gbaReadyPromise = null;
+let gbaKeyMask = 0;
+let gbaLastTime = 0;
+let gbaAccum = 0;
+let nesEmu = null;
+let nesLastTime = 0;
+let nesAccum = 0;
+
+// Video state
+let videoEl = null;
+let videoCanvas = null;
+let videoCtx = null;
+let videoRafId = null;
+let currentObjectUrl = null;
+
+function sendToParent(msg, transfer = []) {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ source: "doom-everywhere-runner", ...msg }, "*", transfer);
+  }
+}
+
+function loadBindings(actions, storageKey) {
+  const base = {};
+  for (const act of actions) base[act.id] = act.defaultCode;
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+    if (saved && typeof saved === "object") {
+      for (const act of actions) {
+        if (typeof saved[act.id] === "string" && saved[act.id]) {
+          base[act.id] = saved[act.id];
+        }
+      }
+    }
+  } catch {}
+  return base;
+}
+
+function saveBindings(bindings, storageKey) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(bindings));
+  } catch {}
+  syncBoundKeysToHost();
+}
+
+function syncBoundKeysToHost() {
+  const codes = new Set();
+  if (engine === "retro") {
+    for (const c of Object.values(retroBindings)) codes.add(c);
+    for (const c of ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Enter"]) {
+      codes.add(c);
+    }
+  } else if (engine === "doom") {
+    for (const c of Object.values(doomBindings)) codes.add(c);
+    for (const c of [
+      "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+      "ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight",
+      "Space", "Enter", "NumpadEnter", "Escape", "Tab", "Backspace",
+      "Comma", "Period", "KeyY", "KeyN",
+      "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7",
+    ]) {
+      codes.add(c);
+    }
+  }
+  sendToParent({ type: "boundKeys", codes: Array.from(codes) });
+}
+
+function formatKeyCode(code) {
+  if (!code) return "—";
+  if (code.startsWith("Key")) return code.slice(3);
+  if (code.startsWith("Digit")) return code.slice(5);
+  const map = {
+    ArrowUp: "↑",
+    ArrowDown: "↓",
+    ArrowLeft: "←",
+    ArrowRight: "→",
+    ControlLeft: "LCtrl",
+    ControlRight: "RCtrl",
+    ShiftLeft: "LShift",
+    ShiftRight: "RShift",
+    AltLeft: "LAlt",
+    AltRight: "RAlt",
+    Space: "Space",
+    Comma: ",",
+    Period: ".",
+  };
+  return map[code] || code;
+}
+
+function renderKeyList(containerId, actions, bindings) {
+  const listEl = document.getElementById(containerId);
+  if (!listEl) return;
+  listEl.innerHTML = "";
+
+  for (const act of actions) {
+    const row = document.createElement("div");
+    row.className = "key-row";
+
+    const label = document.createElement("span");
+    label.textContent = act.label;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "key-bind-btn" + (listeningActionId === act.id ? " listening" : "");
+    btn.textContent = listeningActionId === act.id ? "Press key..." : formatKeyCode(bindings[act.id]);
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      listeningActionId = listeningActionId === act.id ? null : act.id;
+      renderKeyList(containerId, actions, bindings);
+    });
+
+    row.appendChild(label);
+    row.appendChild(btn);
+    listEl.appendChild(row);
+  }
+}
+
+// ========================= DOOM (Chocolate Doom + Freedoom) =========================
+
+function resolveDoomTarget(code) {
+  for (const act of DOOM_ACTIONS) {
+    if (doomBindings[act.id] === code) return act.target;
+  }
+  return null;
+}
+
+function dispatchToDoom(eventType, code, key, keyCode) {
+  const mapped = resolveDoomTarget(code);
+  const finalCode = mapped ? mapped.code : code;
+  const finalKey = mapped ? mapped.key : key;
+  const finalKeyCode = mapped ? mapped.keyCode : keyCode;
+
+  const evt = new KeyboardEvent(eventType, {
+    code: finalCode,
+    key: finalKey,
+    keyCode: finalKeyCode,
+    which: finalKeyCode,
+    bubbles: true,
+    cancelable: true,
+  });
+  try {
+    Object.defineProperty(evt, "keyCode", { get: () => finalKeyCode });
+    Object.defineProperty(evt, "which", { get: () => finalKeyCode });
+  } catch {}
+
+  window.dispatchEvent(evt);
+}
+
+function ensureDir(fs, path) {
+  const segments = path.split("/").filter(Boolean);
+  let cursor = "";
+  for (const seg of segments) {
+    cursor += `/${seg}`;
+    try {
+      fs.mkdir(cursor);
+    } catch (err) {
+      if (!String(err?.message ?? "").includes("File exists")) throw err;
+    }
+  }
+}
+
+function sendDoomFrame() {
+  if (!running || paused || !doomCanvas || !doomSampleCtx) return;
+  try {
+    doomSampleCtx.drawImage(doomCanvas, 0, 0, DOOM_SAMPLE_W, DOOM_SAMPLE_H);
+    const imgData = doomSampleCtx.getImageData(0, 0, DOOM_SAMPLE_W, DOOM_SAMPLE_H);
+    const copy = new Uint8ClampedArray(imgData.data.length);
+    copy.set(imgData.data);
+    sendToParent(
+      { type: "frame", width: DOOM_SAMPLE_W, height: DOOM_SAMPLE_H, buffer: copy.buffer },
+      [copy.buffer]
+    );
+  } catch {}
+}
+
+async function bootChocolateDoom(wadName, wadBytes) {
+  if (doomBooting) return;
+  doomBooting = true;
+
+  const wadNameEl = document.getElementById("wadName");
+  wadNameEl.textContent = `Booting ${wadName}...`;
+
+  try {
+    const origGetContext = doomCanvas.getContext.bind(doomCanvas);
+    doomCanvas.getContext = (type, attrs) => {
+      if (type === "webgl" || type === "webgl2" || type === "experimental-webgl") {
+        return origGetContext(type, { ...(attrs || {}), preserveDrawingBuffer: true });
+      }
+      return origGetContext(type, attrs);
+    };
+
+    const engineBase = chrome.runtime.getURL("engine/");
+    const mod = await import(`${engineBase}chocolate-doom.js`);
+    const createDoomModule = mod.default;
+
+    const runtimeWadPath = `/iwads/${wadName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+
+    const doomModule = await createDoomModule({
+      canvas: doomCanvas,
+      keyboardListeningElement: window,
+      locateFile: (path) => `${engineBase}${path}`,
+      noInitialRun: true,
+      preRun: [
+        (rt) => {
+          ensureDir(rt.FS, "/iwads");
+          ensureDir(rt.FS, "/config");
+          ensureDir(rt.FS, "/savegames");
+          rt.FS.writeFile("/config/default.cfg", `${DEFAULT_MAIN_CONFIG}\n`);
+          rt.FS.writeFile("/config/chocolate-doom.cfg", `${DEFAULT_EXTRA_CONFIG}\n`);
+          rt.FS.writeFile(runtimeWadPath, wadBytes);
+        },
+      ],
+      print: () => {},
+      printErr: () => {},
+    });
+
+    try {
+      doomModule.callMain([
+        "-window",
+        "-iwad",
+        runtimeWadPath,
+        "-savedir",
+        "/savegames",
+        "-config",
+        "/config/default.cfg",
+        "-extraconfig",
+        "/config/chocolate-doom.cfg",
+      ]);
+    } catch (err) {
+      const msg = String(err ?? "");
+      if (!msg.includes("unwind") && !msg.includes("SimulateInfiniteLoop")) {
+        throw err;
+      }
+    }
+
+    running = true;
+    paused = false;
+    wadNameEl.textContent = wadName;
+    syncBoundKeysToHost();
+    doomCanvas.focus();
+    sendToParent({ type: "ready", width: DOOM_SAMPLE_W, height: DOOM_SAMPLE_H });
+
+    if (doomTimer !== null) clearInterval(doomTimer);
+    doomTimer = setInterval(sendDoomFrame, 33);
+    return true;
+  } catch (err) {
+    wadNameEl.textContent = `Error: ${err?.message || err}`;
+    sendToParent({ type: "error", message: String(err) });
+    return false;
+  } finally {
+    doomBooting = false;
+  }
+}
+
+async function initDoomApp() {
+  const doomApp = document.getElementById("doomApp");
+  const wadInput = document.getElementById("wadInput");
+  const wadBtn = document.getElementById("wadBtn");
+  const keysBtn = document.getElementById("keysBtn");
+  const keysPanel = document.getElementById("keysPanel");
+  const resetKeysBtn = document.getElementById("resetKeysBtn");
+  doomCanvas = document.getElementById("doomCanvas");
+
+  doomApp.style.display = "flex";
+  renderKeyList("keysList", DOOM_ACTIONS, doomBindings);
+
+  doomSampleCanvas = document.createElement("canvas");
+  doomSampleCanvas.width = DOOM_SAMPLE_W;
+  doomSampleCanvas.height = DOOM_SAMPLE_H;
+  doomSampleCtx = doomSampleCanvas.getContext("2d", { willReadFrequently: true });
+
+  doomCanvas.addEventListener("click", () => doomCanvas.focus());
+
+  keysBtn.addEventListener("click", () => {
+    const isOpen = keysPanel.classList.toggle("open");
+    listeningActionId = null;
+    renderKeyList("keysList", DOOM_ACTIONS, doomBindings);
+    sendToParent({ type: "resizeHud", height: isOpen ? 385 : 228 });
+  });
+
+  resetKeysBtn.addEventListener("click", () => {
+    for (const act of DOOM_ACTIONS) doomBindings[act.id] = act.defaultCode;
+    listeningActionId = null;
+    saveBindings(doomBindings, DOOM_BIND_KEY);
+    renderKeyList("keysList", DOOM_ACTIONS, doomBindings);
+  });
+
+  const handleIframeKey = (e) => {
+    if (!e.isTrusted) return;
+    if (document.body.dataset.panel !== "player" && !listeningActionId) return;
+    if (listeningActionId && e.type === "keydown") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code !== "Escape") {
+        doomBindings[listeningActionId] = e.code;
+        saveBindings(doomBindings, DOOM_BIND_KEY);
+      }
+      listeningActionId = null;
+      renderKeyList("keysList", DOOM_ACTIONS, doomBindings);
+      return;
+    }
+
+    if (!running || paused) return;
+    const mapped = resolveDoomTarget(e.code);
+    if (mapped && mapped.code !== e.code) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      dispatchToDoom(e.type, e.code, e.key, e.keyCode);
+    }
+  };
+  window.addEventListener("keydown", handleIframeKey, true);
+  window.addEventListener("keyup", handleIframeKey, true);
+
+  wadBtn.addEventListener("click", () => wadInput.click());
+  wadInput.addEventListener("change", async () => {
+    const file = wadInput.files && wadInput.files[0];
+    if (!file) return;
+    await openImportedFile(file);
+    wadInput.value = "";
+  });
+
+  if (params.has("history")) return;
+
+  if (params.get("customWad") === "1") {
+    document.getElementById("wadName").textContent = "Loading custom WAD...";
+    sendToParent({ type: "requestCustomWad" });
+    return;
+  }
+
+  try {
+    const res = await fetch(chrome.runtime.getURL("engine/freedoom1.wad"));
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading freedoom1.wad`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    await bootChocolateDoom("freedoom1.wad", bytes);
+  } catch (err) {
+    document.getElementById("wadName").textContent = "Failed to load Freedoom";
+    sendToParent({ type: "error", message: String(err) });
+  }
+}
+
+// ========================= RETRO ROM (GB/GBC via binjgb + NES via jsnes) =========================
+
+function stopRetroCore() {
+  if (retroRafId !== null) {
+    cancelAnimationFrame(retroRafId);
+    retroRafId = null;
+  }
+  if (gbModule && gbEmuPtr) {
+    try {
+      gbModule._emulator_delete(gbEmuPtr);
+      gbModule._free(gbRomPtr);
+    } catch {}
+  }
+  gbEmuPtr = 0;
+  gbRomPtr = 0;
+  gbFbPtr = 0;
+  gbaKeyMask = 0;
+  nesEmu = null;
+  retroSystem = null;
+}
+
+function ensureGbaCore() {
+  if (gbaReadyPromise) return gbaReadyPromise;
+  gbaReadyPromise = new Promise((resolve, reject) => {
+    window.writeAudio = () => {};
+    window.drawFrame = (ptr) => {
+      if (!running || retroSystem !== "gba" || !window.Module || !retroCtx || !retroImageData) return;
+      const size = GBA_WIDTH * GBA_HEIGHT * 4;
+      const view = new Uint8ClampedArray(window.Module.HEAPU8.buffer, ptr, size);
+      retroImageData.data.set(view);
+      retroCtx.putImageData(retroImageData, 0, 0);
+
+      const copy = new Uint8ClampedArray(size);
+      copy.set(view);
+      sendToParent(
+        { type: "frame", width: GBA_WIDTH, height: GBA_HEIGHT, buffer: copy.buffer },
+        [copy.buffer]
+      );
+    };
+    window.wasmReady = () => {
+      resolve(window.Module);
+    };
+    window.Module = {
+      locateFile: () => chrome.runtime.getURL("engine/vba-gba.wasm"),
+      print: () => {},
+      printErr: () => {},
+    };
+    const script = document.createElement("script");
+    script.src = chrome.runtime.getURL("engine/vba-gba.js");
+    script.onerror = () => reject(new Error("Failed to load vba-gba.js"));
+    document.head.appendChild(script);
+  });
+  return gbaReadyPromise;
+}
+
+function gbaTick(nowMs) {
+  if (!running || retroSystem !== "gba") return;
+  retroRafId = requestAnimationFrame(gbaTick);
+  if (paused || !window.Module) return;
+
+  const dt = Math.min(nowMs - (gbaLastTime || nowMs), 50);
+  gbaLastTime = nowMs;
+  gbaAccum += dt;
+
+  const frameMs = 1000 / 60;
+  if (gbaAccum >= frameMs) {
+    gbaAccum -= frameMs;
+    if (gbaAccum > frameMs * 2) gbaAccum = 0;
+    window.Module._runFrame(gbaKeyMask);
+  }
+}
+
+function resolveRetroAction(code) {
+  for (const act of RETRO_ACTIONS) {
+    if (retroBindings[act.id] === code) return act.id;
+  }
+  // Convenience WASD fallback if user hasn't bound WASD to something else
+  if (code === "KeyW") return "up";
+  if (code === "KeyS") return "down";
+  if (code === "KeyA") return "left";
+  if (code === "KeyD") return "right";
+  return null;
+}
+
+function setRetroButton(actionId, isDown) {
+  if (!actionId || !running) return;
+  if (retroSystem === "gb" && gbModule && gbEmuPtr) {
+    const v = isDown ? 1 : 0;
+    switch (actionId) {
+      case "up":     gbModule._set_joyp_up(gbEmuPtr, v); break;
+      case "down":   gbModule._set_joyp_down(gbEmuPtr, v); break;
+      case "left":   gbModule._set_joyp_left(gbEmuPtr, v); break;
+      case "right":  gbModule._set_joyp_right(gbEmuPtr, v); break;
+      case "a":      gbModule._set_joyp_A(gbEmuPtr, v); break;
+      case "b":      gbModule._set_joyp_B(gbEmuPtr, v); break;
+      case "start":  gbModule._set_joyp_start(gbEmuPtr, v); break;
+      case "select": gbModule._set_joyp_select(gbEmuPtr, v); break;
+    }
+  } else if (retroSystem === "gba") {
+    const bitMap = {
+      a: 0,
+      b: 1,
+      select: 2,
+      start: 3,
+      right: 4,
+      left: 5,
+      up: 6,
+      down: 7,
+      r: 8,
+      l: 9,
+    };
+    const bit = bitMap[actionId];
+    if (bit !== undefined) {
+      if (isDown) gbaKeyMask |= 1 << bit;
+      else gbaKeyMask &= ~(1 << bit);
+    }
+  } else if (retroSystem === "nes" && nesEmu && window.jsnes) {
+    const C = window.jsnes.Controller;
+    const btnMap = {
+      up: C.BUTTON_UP,
+      down: C.BUTTON_DOWN,
+      left: C.BUTTON_LEFT,
+      right: C.BUTTON_RIGHT,
+      a: C.BUTTON_A,
+      b: C.BUTTON_B,
+      start: C.BUTTON_START,
+      select: C.BUTTON_SELECT,
+    };
+    const btn = btnMap[actionId];
+    if (btn !== undefined) {
+      if (isDown) nesEmu.buttonDown(1, btn);
+      else nesEmu.buttonUp(1, btn);
+    }
+  }
+}
+
+function gbTick(nowMs) {
+  if (!running || retroSystem !== "gb") return;
+  retroRafId = requestAnimationFrame(gbTick);
+  if (paused || !gbModule || !gbEmuPtr) return;
+
+  const nowSec = nowMs / 1000;
+  const dt = Math.min(Math.max(nowSec - (gbLastSec || nowSec), 0), 5 / 60);
+  gbLastSec = nowSec;
+
+  const targetTicks = gbModule._emulator_get_ticks_f64(gbEmuPtr) + dt * GB_CPU_TICKS_PER_SEC;
+  let drewFrame = false;
+
+  while (true) {
+    const ev = gbModule._emulator_run_until_f64(gbEmuPtr, targetTicks);
+    if (ev & GB_EVENT_NEW_FRAME) drewFrame = true;
+    if (ev & GB_EVENT_UNTIL_TICKS) break;
+  }
+
+  if (drewFrame) {
+    const size = GB_WIDTH * GB_HEIGHT * 4;
+    const view = new Uint8ClampedArray(gbModule.HEAPU8.buffer, gbFbPtr, size);
+    retroImageData.data.set(view);
+    retroCtx.putImageData(retroImageData, 0, 0);
+
+    const copy = new Uint8ClampedArray(size);
+    copy.set(view);
+    sendToParent(
+      { type: "frame", width: GB_WIDTH, height: GB_HEIGHT, buffer: copy.buffer },
+      [copy.buffer]
+    );
+  }
+}
+
+function nesTick(nowMs) {
+  if (!running || retroSystem !== "nes") return;
+  retroRafId = requestAnimationFrame(nesTick);
+  if (paused || !nesEmu) return;
+
+  const dt = Math.min(nowMs - (nesLastTime || nowMs), 50);
+  nesLastTime = nowMs;
+  nesAccum += dt;
+
+  const frameMs = 1000 / 60;
+  if (nesAccum >= frameMs) {
+    nesAccum -= frameMs;
+    if (nesAccum > frameMs * 2) nesAccum = 0;
+    nesEmu.frame();
+  }
+}
+
+async function loadRetroRomFile(file) {
+  if (!file) return;
+  const name = file.name || "rom";
+  const lower = name.toLowerCase();
+  const retroNameEl = document.getElementById("retroName");
+  const retroDropZone = document.getElementById("retroDropZone");
+  const retroPlayerWrap = document.getElementById("retroPlayerWrap");
+  const retroErrorEl = document.getElementById("retroError");
+  if (retroErrorEl) {
+    retroErrorEl.style.display = "none";
+    retroErrorEl.textContent = "";
+  }
+
+  stopRetroCore();
+
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+
+    if (lower.endsWith(".gb") || lower.endsWith(".gbc")) {
+      if (typeof window.Binjgb !== "function") {
+        throw new Error("binjgb core not loaded");
+      }
+      if (!gbModule) {
+        const engineBase = chrome.runtime.getURL("engine/");
+        gbModule = await window.Binjgb({ locateFile: (p) => `${engineBase}${p}` });
+      }
+
+      const alignedSize = (bytes.byteLength + 0x7fff) & ~0x7fff;
+      gbRomPtr = gbModule._malloc(alignedSize);
+      new Uint8Array(gbModule.HEAPU8.buffer, gbRomPtr, alignedSize).fill(0);
+      new Uint8Array(gbModule.HEAPU8.buffer, gbRomPtr, bytes.byteLength).set(bytes);
+
+      gbEmuPtr = gbModule._emulator_new_simple(gbRomPtr, alignedSize, 44100, 4096, 2);
+      if (!gbEmuPtr) throw new Error("Invalid GB/GBC ROM");
+
+      gbFbPtr = gbModule._get_frame_buffer_ptr(gbEmuPtr);
+      retroSystem = "gb";
+
+      retroCanvas.width = GB_WIDTH;
+      retroCanvas.height = GB_HEIGHT;
+      retroCtx = retroCanvas.getContext("2d");
+      retroImageData = retroCtx.createImageData(GB_WIDTH, GB_HEIGHT);
+
+      retroDropZone.style.display = "none";
+      retroPlayerWrap.style.display = "flex";
+      retroNameEl.textContent = `${name} (GB/GBC)`;
+      running = true;
+      paused = false;
+      gbLastSec = 0;
+      syncBoundKeysToHost();
+      sendToParent({ type: "romLoaded", name, width: GB_WIDTH, height: GB_HEIGHT });
+      retroCanvas.focus();
+      retroRafId = requestAnimationFrame(gbTick);
+    } else if (lower.endsWith(".gba")) {
+      const mod = await ensureGbaCore();
+      const romPtr = mod._getBuffer(1);
+      if (bytes.byteLength > 32 * 1024 * 1024) {
+        throw new Error("GBA ROM too large (max 32 MB)");
+      }
+      mod.HEAPU8.set(bytes, romPtr);
+      mod._loadRom(bytes.byteLength);
+      if (typeof mod._resetCpu === "function") {
+        mod._resetCpu();
+      }
+
+      retroCanvas.width = GBA_WIDTH;
+      retroCanvas.height = GBA_HEIGHT;
+      retroCtx = retroCanvas.getContext("2d");
+      retroImageData = retroCtx.createImageData(GBA_WIDTH, GBA_HEIGHT);
+
+      retroSystem = "gba";
+      gbaKeyMask = 0;
+      gbaLastTime = performance.now();
+      gbaAccum = 0;
+
+      retroDropZone.style.display = "none";
+      retroPlayerWrap.style.display = "flex";
+      retroNameEl.textContent = `${name} (GBA)`;
+      running = true;
+      paused = false;
+      syncBoundKeysToHost();
+      sendToParent({ type: "romLoaded", name, width: GBA_WIDTH, height: GBA_HEIGHT });
+      retroCanvas.focus();
+      retroRafId = requestAnimationFrame(gbaTick);
+    } else if (lower.endsWith(".nes")) {
+      if (!window.jsnes) {
+        throw new Error("jsnes core not loaded");
+      }
+
+      retroCanvas.width = NES_WIDTH;
+      retroCanvas.height = NES_HEIGHT;
+      retroCtx = retroCanvas.getContext("2d");
+      retroImageData = retroCtx.createImageData(NES_WIDTH, NES_HEIGHT);
+
+      nesEmu = new window.jsnes.NES({
+        onFrame: (frameBuffer) => {
+          const data = retroImageData.data;
+          const len = NES_WIDTH * NES_HEIGHT;
+          for (let i = 0; i < len; i++) {
+            const px = frameBuffer[i];
+            const o = i * 4;
+            data[o] = px & 0xff;
+            data[o + 1] = (px >> 8) & 0xff;
+            data[o + 2] = (px >> 16) & 0xff;
+            data[o + 3] = 255;
+          }
+          retroCtx.putImageData(retroImageData, 0, 0);
+
+          const copy = new Uint8ClampedArray(data.length);
+          copy.set(data);
+          sendToParent(
+            { type: "frame", width: NES_WIDTH, height: NES_HEIGHT, buffer: copy.buffer },
+            [copy.buffer]
+          );
+        },
+        onAudioSample: () => {},
+      });
+
+      // Convert Uint8Array to binary string for jsnes
+      let romStr = "";
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        romStr += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      nesEmu.loadROM(romStr);
+      retroSystem = "nes";
+
+      retroDropZone.style.display = "none";
+      retroPlayerWrap.style.display = "flex";
+      retroNameEl.textContent = `${name} (NES)`;
+      running = true;
+      paused = false;
+      nesLastTime = performance.now();
+      nesAccum = 0;
+      syncBoundKeysToHost();
+      sendToParent({ type: "romLoaded", name, width: NES_WIDTH, height: NES_HEIGHT });
+      retroCanvas.focus();
+      retroRafId = requestAnimationFrame(nesTick);
+    } else {
+      throw new Error("Unsupported ROM format. Use .gb, .gbc, .gba, or .nes");
+    }
+    await rememberFile(file);
+    return true;
+  } catch (err) {
+    const msg = err?.message || String(err);
+    retroNameEl.textContent = `Error: ${msg}`;
+    if (retroErrorEl) {
+      retroErrorEl.textContent = msg;
+      retroErrorEl.style.display = "block";
+    }
+    sendToParent({ type: "error", message: msg });
+  }
+}
+
+function initRetroApp() {
+  const retroApp = document.getElementById("retroApp");
+  const romInput = document.getElementById("romInput");
+  const retroDropZone = document.getElementById("retroDropZone");
+  const chooseRomBtn = document.getElementById("chooseRomBtn");
+  const changeRomBtn = document.getElementById("changeRomBtn");
+  const retroKeysBtn = document.getElementById("retroKeysBtn");
+  const retroKeysPanel = document.getElementById("retroKeysPanel");
+  const resetRetroKeysBtn = document.getElementById("resetRetroKeysBtn");
+  retroCanvas = document.getElementById("retroCanvas");
+
+  retroApp.style.display = "flex";
+  renderKeyList("retroKeysList", RETRO_ACTIONS, retroBindings);
+  syncBoundKeysToHost();
+
+  chooseRomBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    romInput.click();
+  });
+  retroDropZone.addEventListener("click", () => romInput.click());
+  changeRomBtn.addEventListener("click", () => romInput.click());
+
+  romInput.addEventListener("change", () => {
+    if (romInput.files && romInput.files[0]) {
+      openImportedFile(romInput.files[0]);
+      romInput.value = "";
+    }
+  });
+
+  retroDropZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    retroDropZone.classList.add("dragover");
+  });
+  retroDropZone.addEventListener("dragleave", () => {
+    retroDropZone.classList.remove("dragover");
+  });
+  retroDropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    retroDropZone.classList.remove("dragover");
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      openImportedFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  retroKeysBtn.addEventListener("click", () => {
+    const isOpen = retroKeysPanel.classList.toggle("open");
+    listeningActionId = null;
+    renderKeyList("retroKeysList", RETRO_ACTIONS, retroBindings);
+    sendToParent({ type: "resizeHud", height: isOpen ? 385 : 228 });
+  });
+
+  resetRetroKeysBtn.addEventListener("click", () => {
+    for (const act of RETRO_ACTIONS) retroBindings[act.id] = act.defaultCode;
+    listeningActionId = null;
+    saveBindings(retroBindings, RETRO_BIND_KEY);
+    renderKeyList("retroKeysList", RETRO_ACTIONS, retroBindings);
+  });
+
+  const handleRetroKey = (e) => {
+    if (document.body.dataset.panel !== "player" && !listeningActionId) return;
+    if (listeningActionId && e.type === "keydown") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code !== "Escape") {
+        retroBindings[listeningActionId] = e.code;
+        saveBindings(retroBindings, RETRO_BIND_KEY);
+      }
+      listeningActionId = null;
+      renderKeyList("retroKeysList", RETRO_ACTIONS, retroBindings);
+      return;
+    }
+
+    const act = resolveRetroAction(e.code);
+    if (act) {
+      e.preventDefault();
+      setRetroButton(act, e.type === "keydown");
+    }
+  };
+  window.addEventListener("keydown", handleRetroKey, true);
+  window.addEventListener("keyup", handleRetroKey, true);
+
+  sendToParent({ type: "ready", width: GB_WIDTH, height: GB_HEIGHT });
+}
+
+// ========================= LOCAL VIDEO (.mp4 / .webm / .mov) =========================
+
+function sendVideoFrame() {
+  if (!running || !videoEl || videoEl.readyState < 2) return;
+  videoCtx.drawImage(videoEl, 0, 0, VID_WIDTH, VID_HEIGHT);
+  const imgData = videoCtx.getImageData(0, 0, VID_WIDTH, VID_HEIGHT);
+  const copy = new Uint8ClampedArray(imgData.data.length);
+  copy.set(imgData.data);
+  sendToParent(
+    {
+      type: "frame",
+      width: VID_WIDTH,
+      height: VID_HEIGHT,
+      currentTime: videoEl.currentTime || 0,
+      duration: isFinite(videoEl.duration) ? videoEl.duration : 0,
+      paused: videoEl.paused,
+      muted: videoEl.muted,
+      buffer: copy.buffer,
+    },
+    [copy.buffer]
+  );
+}
+
+function videoLoop() {
+  if (!running) return;
+  if (videoEl && !videoEl.paused && !videoEl.ended) {
+    sendVideoFrame();
+  }
+  videoRafId = requestAnimationFrame(videoLoop);
+}
+
+function initVideoPlayer() {
+  const videoApp = document.getElementById("videoApp");
+  const fileInput = document.getElementById("fileInput");
+  const dropZone = document.getElementById("dropZone");
+  const chooseBtn = document.getElementById("chooseBtn");
+  const playerWrap = document.getElementById("playerWrap");
+  const fileNameEl = document.getElementById("fileName");
+  const changeBtn = document.getElementById("changeBtn");
+  videoEl = document.getElementById("videoEl");
+
+  videoApp.style.display = "flex";
+
+  videoCanvas = document.createElement("canvas");
+  videoCanvas.width = VID_WIDTH;
+  videoCanvas.height = VID_HEIGHT;
+  videoCtx = videoCanvas.getContext("2d", { willReadFrequently: true });
+
+  chooseBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    fileInput.click();
+  });
+  dropZone.addEventListener("click", () => fileInput.click());
+  changeBtn.addEventListener("click", () => fileInput.click());
+
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files[0]) {
+      openImportedFile(fileInput.files[0]);
+      fileInput.value = "";
+    }
+  });
+
+  dropZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropZone.classList.add("dragover");
+  });
+  dropZone.addEventListener("dragleave", () => {
+    dropZone.classList.remove("dragover");
+  });
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      openImportedFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  videoEl.addEventListener("seeked", sendVideoFrame);
+  videoEl.addEventListener("loadeddata", sendVideoFrame);
+  videoEl.addEventListener("play", () => sendToParent({ type: "videoState", paused: false, muted: videoEl.muted }));
+  videoEl.addEventListener("pause", () => sendToParent({ type: "videoState", paused: true, muted: videoEl.muted }));
+  videoEl.addEventListener("volumechange", () =>
+    sendToParent({ type: "videoState", paused: videoEl.paused, muted: videoEl.muted })
+  );
+
+  running = true;
+  sendToParent({ type: "ready", width: VID_WIDTH, height: VID_HEIGHT });
+  videoRafId = requestAnimationFrame(videoLoop);
+}
+
+function stopAll() {
+  running = false;
+  if (doomTimer !== null) {
+    clearInterval(doomTimer);
+    doomTimer = null;
+  }
+  stopRetroCore();
+  if (videoRafId !== null) {
+    cancelAnimationFrame(videoRafId);
+    videoRafId = null;
+  }
+  if (videoEl) {
+    videoEl.pause();
+    videoEl.removeAttribute("src");
+    videoEl.load();
+  }
+  if (currentObjectUrl) {
+    URL.revokeObjectURL(currentObjectUrl);
+    currentObjectUrl = null;
+  }
+}
+
+window.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || data.source !== "doom-everywhere-host" || event.source !== window.parent) return;
+
+  switch (data.type) {
+    case "showPanel":
+      showPanel(data.panel);
+      break;
+    case "loadHistory":
+      openHistoryFile(data.id);
+      break;
+    case "domKey":
+      if (engine === "doom" && running && !paused) {
+        if (listeningActionId && data.eventType === "keydown") {
+          if (data.code !== "Escape") {
+            doomBindings[listeningActionId] = data.code;
+            saveBindings(doomBindings, DOOM_BIND_KEY);
+          }
+          listeningActionId = null;
+          renderKeyList("keysList", DOOM_ACTIONS, doomBindings);
+          return;
+        }
+        dispatchToDoom(data.eventType, data.code, data.key, data.keyCode);
+      } else if (engine === "retro" && running && !paused) {
+        if (listeningActionId && data.eventType === "keydown") {
+          if (data.code !== "Escape") {
+            retroBindings[listeningActionId] = data.code;
+            saveBindings(retroBindings, RETRO_BIND_KEY);
+          }
+          listeningActionId = null;
+          renderKeyList("retroKeysList", RETRO_ACTIONS, retroBindings);
+          return;
+        }
+        const act = resolveRetroAction(data.code);
+        if (act) setRetroButton(act, data.eventType === "keydown");
+      }
+      break;
+    case "customWadData":
+      if (engine === "doom" && data.buffer) {
+        openImportedFile(new File([data.buffer], data.name || "custom.wad", { lastModified: data.lastModified || Date.now() }));
+      }
+      break;
+    case "pause":
+      paused = Boolean(data.paused);
+      if (engine === "video" && videoEl) {
+        if (paused) videoEl.pause();
+        else videoEl.play().catch(() => {});
+      }
+      break;
+    case "videoSeek":
+      if (engine === "video" && videoEl && isFinite(videoEl.duration)) {
+        videoEl.currentTime = Math.max(0, Math.min(videoEl.duration, Number(data.timeSec) || 0));
+      }
+      break;
+    case "videoMute":
+      if (engine === "video" && videoEl) {
+        videoEl.muted = Boolean(data.muted);
+      }
+      break;
+    case "stop":
+      stopAll();
+      break;
+  }
+});
+
+function notify(message) {
+  const notice = document.getElementById("runnerNotice");
+  notice.textContent = message;
+  notice.style.display = message ? "block" : "none";
+}
+
+async function rememberFile(file) {
+  try {
+    await HolDOMHistory.remember(file, engine);
+  } catch (error) {
+    const message = `Playing, but this file could not be saved to history: ${error.message}`;
+    notify(message);
+    sendToParent({ type: "historyWarning", message });
+  }
+}
+
+let importing = false;
+async function openImportedFile(file) {
+  if (!file || importing) return;
+  importing = true;
+  notify("");
+  try {
+    if (engine === "retro") {
+      await loadRetroRomFile(file);
+    } else if (engine === "video") {
+      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = URL.createObjectURL(file);
+      document.getElementById("dropZone").style.display = "none";
+      document.getElementById("playerWrap").style.display = "flex";
+      await new Promise((resolve, reject) => {
+        const cleanup = () => {
+          videoEl.removeEventListener("loadeddata", loaded);
+          videoEl.removeEventListener("error", failed);
+        };
+        const loaded = () => { cleanup(); resolve(); };
+        const failed = () => { cleanup(); reject(new Error("This video could not be decoded. Try an MP4 or WebM file.")); };
+        videoEl.addEventListener("loadeddata", loaded);
+        videoEl.addEventListener("error", failed);
+        videoEl.preload = "auto";
+        videoEl.src = currentObjectUrl;
+        // Start decoding before waiting for loadeddata, including in an iframe.
+        videoEl.play().catch(() => {});
+      });
+      document.getElementById("fileName").textContent = file.name;
+      document.getElementById("fileName").title = file.name;
+      document.getElementById("dropZone").style.display = "none";
+      document.getElementById("playerWrap").style.display = "flex";
+      sendToParent({ type: "videoLoaded", name: file.name });
+      await rememberFile(file);
+    } else {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (running) {
+        sendToParent({ type: "reloadWad", name: file.name, lastModified: file.lastModified, buffer: bytes.buffer }, [bytes.buffer]);
+      } else if (await bootChocolateDoom(file.name, bytes)) {
+        await rememberFile(file);
+      }
+    }
+  } catch (error) {
+    notify(error.message);
+    sendToParent({ type: "error", message: error.message });
+  } finally {
+    importing = false;
+  }
+}
+
+async function openHistoryFile(id) {
+  try {
+    const entry = await HolDOMHistory.get(id);
+    if (!entry) throw new Error("This file is no longer in history. Choose it from your device again.");
+    if (entry.engine !== engine) {
+      sendToParent({ type: "playHistory", id: entry.id, engine: entry.engine });
+      return;
+    }
+    await openImportedFile(entry.file);
+  } catch (error) {
+    notify(error.message);
+    sendToParent({ type: "error", message: error.message });
+  }
+}
+
+function showPanel(panel) {
+  const next = ["player", "controls", "history"].includes(panel) ? panel : "player";
+  document.body.dataset.panel = next;
+  listeningActionId = null;
+  if (next === "history") HolDOMHistory.render(document.getElementById("runnerHistory"), item => openHistoryFile(item.id));
+  if (next === "controls") {
+    if (engine === "retro") renderKeyList("retroKeysList", RETRO_ACTIONS, retroBindings);
+    else renderKeyList("keysList", DOOM_ACTIONS, doomBindings);
+  }
+  sendToParent({ type: "resizeHud", height: next === "controls" ? 330 : next === "history" ? 320 : 228 });
+}
+
+async function initialize() {
+  if (engine === "video") initVideoPlayer();
+  else if (engine === "retro") initRetroApp();
+  else await initDoomApp();
+  if (params.has("history")) await openHistoryFile(params.get("history"));
+}
+initialize().catch(error => {
+  notify(error.message);
+  sendToParent({ type: "error", message: error.message });
+});
