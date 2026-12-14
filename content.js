@@ -1661,7 +1661,6 @@
     notice.setAttribute("role", "status");
     Object.assign(notice.style, { color: "#ffb1b9", fontSize: "11px" });
     hudEl.appendChild(notice);
-    hudEl.appendChild(targetInfo);
     hudEl.appendChild(fpsWarningEl);
     hudEl.appendChild(settingsBox);
     hudEl.appendChild(btnRow);
