@@ -84,6 +84,8 @@
   let previewMatches = [];
   let pickerMode = "group"; // "group" | "single"
   const customSelectedEls = new Set();
+  let pickerUndoStack = [];
+  let pickerRedoStack = [];
   let stagedSelector = null;
   let stagedLabel = "";
   let pickerBanner = null;
@@ -376,10 +378,63 @@
     stagedLabel = "";
   }
 
+  function applyPickerSnapshot(snap) {
+    clearCustomSelection();
+    for (const el of snap.els) {
+      if (el && el.isConnected) {
+        customSelectedEls.add(el);
+        el.setAttribute("data-doom-picker-selected", "true");
+      }
+    }
+    stagedSelector = snap.selector || null;
+    stagedLabel = snap.label || "";
+    updatePickerActionBtns();
+  }
+
+  function pushPickerUndo() {
+    pickerUndoStack.push({
+      els: Array.from(customSelectedEls),
+      selector: stagedSelector,
+      label: stagedLabel,
+    });
+    if (pickerUndoStack.length > 50) pickerUndoStack.shift();
+    pickerRedoStack = [];
+  }
+
+  function undoPicker() {
+    if (pickerUndoStack.length === 0) return;
+    pickerRedoStack.push({
+      els: Array.from(customSelectedEls),
+      selector: stagedSelector,
+      label: stagedLabel,
+    });
+    const prev = pickerUndoStack.pop();
+    applyPickerSnapshot(prev);
+    const engineTitle =
+      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+    updatePickerBanner(`${engineTitle} — Undid (${customSelectedEls.size} selected)`);
+  }
+
+  function redoPicker() {
+    if (pickerRedoStack.length === 0) return;
+    pickerUndoStack.push({
+      els: Array.from(customSelectedEls),
+      selector: stagedSelector,
+      label: stagedLabel,
+    });
+    const next = pickerRedoStack.pop();
+    applyPickerSnapshot(next);
+    const engineTitle =
+      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+    updatePickerBanner(`${engineTitle} — Redid (${customSelectedEls.size} selected)`);
+  }
+
   function updatePickerActionBtns() {
     if (!pickerBanner) return;
     const goBtn = pickerBanner.querySelector("#doom-picker-go");
     const clearBtn = pickerBanner.querySelector("#doom-picker-clear");
+    const undoBtn = pickerBanner.querySelector("#doom-picker-undo");
+    const redoBtn = pickerBanner.querySelector("#doom-picker-redo");
     const count = customSelectedEls.size;
     if (goBtn) {
       goBtn.disabled = count === 0;
@@ -389,6 +444,18 @@
     }
     if (clearBtn) {
       clearBtn.style.display = count > 0 ? "inline-flex" : "none";
+    }
+    if (undoBtn) {
+      const canUndo = pickerUndoStack.length > 0;
+      undoBtn.disabled = !canUndo;
+      undoBtn.style.opacity = canUndo ? "1" : "0.35";
+      undoBtn.style.cursor = canUndo ? "pointer" : "default";
+    }
+    if (redoBtn) {
+      const canRedo = pickerRedoStack.length > 0;
+      redoBtn.disabled = !canRedo;
+      redoBtn.style.opacity = canRedo ? "1" : "0.35";
+      redoBtn.style.cursor = canRedo ? "pointer" : "default";
     }
   }
 
@@ -494,6 +561,35 @@
       activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
     textSpan.textContent = `${engineTitle} — ${H?.pickerIdle || "Click to select elements, then press Play (ESC to cancel)"}`;
 
+    const mkHistBtn = (id, label, title, onClick) => {
+      const btn = document.createElement("button");
+      btn.id = id;
+      btn.type = "button";
+      btn.textContent = label;
+      btn.title = title;
+      Object.assign(btn.style, {
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "transparent",
+        color: "#d4d4d8",
+        border: "1px solid #3f3f46",
+        borderRadius: "6px",
+        padding: "3px 7px",
+        fontSize: "12px",
+        fontWeight: "700",
+        lineHeight: "1.1",
+      });
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick();
+      });
+      return btn;
+    };
+    const undoBtn = mkHistBtn("doom-picker-undo", "↶", "Undo (Ctrl+Z)", undoPicker);
+    const redoBtn = mkHistBtn("doom-picker-redo", "↷", "Redo (Ctrl+Y)", redoPicker);
+
     const clearBtn = document.createElement("button");
     clearBtn.id = "doom-picker-clear";
     clearBtn.type = "button";
@@ -513,9 +609,11 @@
     clearBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (customSelectedEls.size === 0) return;
+      pushPickerUndo();
       clearCustomSelection();
       updatePickerActionBtns();
-      updatePickerBanner(`${engineTitle} — Selection cleared`);
+      updatePickerBanner(`${engineTitle} — Selection cleared (Ctrl+Z to undo)`);
     });
 
     const goBtn = document.createElement("button");
@@ -560,6 +658,8 @@
 
     pickerBanner.appendChild(modeGroup);
     pickerBanner.appendChild(textSpan);
+    pickerBanner.appendChild(undoBtn);
+    pickerBanner.appendChild(redoBtn);
     pickerBanner.appendChild(clearBtn);
     pickerBanner.appendChild(goBtn);
     pickerBanner.appendChild(cancelBtn);
@@ -671,6 +771,7 @@
       activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
 
     if (pickerMode === "single" || e.altKey) {
+      pushPickerUndo();
       if (customSelectedEls.has(target)) {
         customSelectedEls.delete(target);
         target.removeAttribute("data-doom-picker-selected");
@@ -688,6 +789,7 @@
     const result = findPixelElements(target);
     if (!result || result.matched.length === 0) return;
 
+    pushPickerUndo();
     const removing = customSelectedEls.has(target);
     const wasEmpty = customSelectedEls.size === 0;
     for (const el of result.matched) {
@@ -716,6 +818,15 @@
       e.preventDefault();
       e.stopPropagation();
       stopPicker();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.shiftKey) redoPicker();
+      else undoPicker();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      e.stopPropagation();
+      redoPicker();
     } else if (e.key === "Enter" && customSelectedEls.size > 0) {
       e.preventDefault();
       e.stopPropagation();
@@ -739,7 +850,25 @@
     pendingPickWad = engine === "wad";
     ensureStyles();
     mode = "picking";
+    pickerUndoStack = [];
+    pickerRedoStack = [];
+    clearCustomSelection();
+    if (preserveRunner && pixelElSet.size > 0) {
+      for (const el of pixelElSet) {
+        if (el && el.isConnected) {
+          customSelectedEls.add(el);
+          el.setAttribute("data-doom-picker-selected", "true");
+        }
+      }
+      stagedSelector = activeSelector;
+      stagedLabel = activeMatchLabel;
+    }
     createPickerBanner();
+    if (customSelectedEls.size > 0) {
+      const engineTitle =
+        activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+      updatePickerBanner(`${engineTitle} — ${customSelectedEls.size} active (click to add/remove, Clear, or Play)`);
+    }
 
     document.addEventListener("mousemove", onPickerMouseMove, true);
     document.addEventListener("click", onPickerClick, true);
@@ -750,6 +879,8 @@
     if (cancelled) pendingHistoryId = null;
     clearPickerHighlights();
     clearCustomSelection();
+    pickerUndoStack = [];
+    pickerRedoStack = [];
     removePickerBanner();
     document.removeEventListener("mousemove", onPickerMouseMove, true);
     document.removeEventListener("click", onPickerClick, true);
