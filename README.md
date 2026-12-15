@@ -29,3 +29,12 @@
 - [binjgb](https://github.com/binji/binjgb) (MIT)
 - [JSNES](https://github.com/bfirsh/jsnes) (MIT)
 - [vba-next-wasm](https://github.com/44670/vba-next-wasm) (GPL-2.0)
+
+## Creator & Support
+
+Made by **Loel** — games, music, art, and questionable browser extensions.
+
+- **Ko-fi (optional tip jar):** https://ko-fi.com/loelmao
+- **GitHub:** https://github.com/LongNguyenDuc-loel
+- **X:** https://x.com/loelbeingloel
+- **Facebook:** https://www.facebook.com/loel.datsall
