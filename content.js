@@ -2353,6 +2353,12 @@
     if (data.type === "frame" && data.buffer) {
       const rgba = new Uint8ClampedArray(data.buffer);
       const srcW = data.width || (activeEngine === "video" ? VID_WIDTH : DOOM_WIDTH);
+      const srcH = data.height || (activeEngine === "video" ? VID_HEIGHT : DOOM_HEIGHT);
+      if (srcW !== activeSrcWidth || srcH !== activeSrcHeight) {
+        activeSrcWidth = srcW;
+        activeSrcHeight = srcH;
+        rebuildGridForDensity();
+      }
       renderFrameToPixels(rgba, srcW);
 
       if (activeEngine === "video" && data.duration > 0) {
