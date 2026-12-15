@@ -266,12 +266,17 @@ let nesEmu = null;
 let nesLastTime = 0;
 let nesAccum = 0;
 
-// Video state
+// Video & Image state
 let videoEl = null;
+let imageEl = null;
 let videoCanvas = null;
 let videoCtx = null;
 let videoRafId = null;
 let currentObjectUrl = null;
+let mediaKind = "video"; // "video" | "image"
+let gifDecoder = null;
+let gifTimer = null;
+let lastStaticFrame = null; // { width, height, rgba }
 
 function sendToParent(msg, transfer = []) {
   if (window.parent && window.parent !== window) {
@@ -1122,8 +1127,46 @@ function initRetroApp() {
 
 // ========================= LOCAL VIDEO (.mp4 / .webm / .mov) =========================
 
+function stopImageMedia() {
+  if (gifTimer !== null) {
+    clearTimeout(gifTimer);
+    gifTimer = null;
+  }
+  if (gifDecoder) {
+    try { gifDecoder.close(); } catch {}
+    gifDecoder = null;
+  }
+  lastStaticFrame = null;
+}
+
+function fitMediaSize(natW, natH, maxW = 160, maxH = 120) {
+  const w = Math.max(1, natW || maxW);
+  const h = Math.max(1, natH || maxH);
+  const scale = Math.min(1, maxW / w, maxH / h);
+  return {
+    width: Math.max(2, Math.round(w * scale)),
+    height: Math.max(2, Math.round(h * scale)),
+  };
+}
+
+function sendCanvasFrame(width, height, cacheStatic = false) {
+  const imgData = videoCtx.getImageData(0, 0, width, height);
+  if (cacheStatic) {
+    const cached = new Uint8ClampedArray(imgData.data.length);
+    cached.set(imgData.data);
+    lastStaticFrame = { width, height, rgba: cached };
+  }
+  const copy = new Uint8ClampedArray(imgData.data.length);
+  copy.set(imgData.data);
+  sendToParent({ type: "frame", width, height, buffer: copy.buffer }, [copy.buffer]);
+}
+
 function sendVideoFrame() {
-  if (!running || !videoEl || videoEl.readyState < 2) return;
+  if (!running || mediaKind !== "video" || !videoEl || videoEl.readyState < 2) return;
+  if (videoCanvas.width !== VID_WIDTH || videoCanvas.height !== VID_HEIGHT) {
+    videoCanvas.width = VID_WIDTH;
+    videoCanvas.height = VID_HEIGHT;
+  }
   videoCtx.drawImage(videoEl, 0, 0, VID_WIDTH, VID_HEIGHT);
   const imgData = videoCtx.getImageData(0, 0, VID_WIDTH, VID_HEIGHT);
   const copy = new Uint8ClampedArray(imgData.data.length);
@@ -1145,7 +1188,7 @@ function sendVideoFrame() {
 
 function videoLoop() {
   if (!running) return;
-  if (videoEl && !videoEl.paused && !videoEl.ended) {
+  if (mediaKind === "video" && videoEl && !videoEl.paused && !videoEl.ended) {
     sendVideoFrame();
   }
   videoRafId = requestAnimationFrame(videoLoop);
@@ -1160,6 +1203,7 @@ function initVideoPlayer() {
   const fileNameEl = document.getElementById("fileName");
   const changeBtn = document.getElementById("changeBtn");
   videoEl = document.getElementById("videoEl");
+  imageEl = document.getElementById("imageEl");
 
   videoApp.style.display = "flex";
 
@@ -1219,6 +1263,7 @@ function stopAll() {
     doomTimer = null;
   }
   stopRetroCore();
+  stopImageMedia();
   if (videoRafId !== null) {
     cancelAnimationFrame(videoRafId);
     videoRafId = null;
@@ -1305,6 +1350,16 @@ window.addEventListener("message", (event) => {
         });
       }
       break;
+    case "resendFrame":
+      if (engine === "video" && mediaKind === "image" && lastStaticFrame) {
+        const copy = new Uint8ClampedArray(lastStaticFrame.rgba.length);
+        copy.set(lastStaticFrame.rgba);
+        sendToParent(
+          { type: "frame", width: lastStaticFrame.width, height: lastStaticFrame.height, buffer: copy.buffer },
+          [copy.buffer]
+        );
+      }
+      break;
     case "stop":
       stopAll();
       break;
@@ -1337,29 +1392,128 @@ async function openImportedFile(file) {
       await loadRetroRomFile(file);
     } else if (engine === "video") {
       if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+      stopImageMedia();
       currentObjectUrl = URL.createObjectURL(file);
+      const isImage =
+        (file.type && file.type.startsWith("image/")) ||
+        /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || "");
+
       document.getElementById("dropZone").style.display = "none";
       document.getElementById("playerWrap").style.display = "flex";
-      await new Promise((resolve, reject) => {
-        const cleanup = () => {
-          videoEl.removeEventListener("loadeddata", loaded);
-          videoEl.removeEventListener("error", failed);
-        };
-        const loaded = () => { cleanup(); resolve(); };
-        const failed = () => { cleanup(); reject(new Error("This video could not be decoded. Try an MP4 or WebM file.")); };
-        videoEl.addEventListener("loadeddata", loaded);
-        videoEl.addEventListener("error", failed);
-        videoEl.preload = "auto";
-        videoEl.src = currentObjectUrl;
-        // Start decoding before waiting for loadeddata, including in an iframe.
-        videoEl.play().catch(() => {});
-      });
-      document.getElementById("fileName").textContent = file.name;
-      document.getElementById("fileName").title = file.name;
-      document.getElementById("dropZone").style.display = "none";
-      document.getElementById("playerWrap").style.display = "flex";
-      sendToParent({ type: "videoLoaded", name: file.name });
-      rememberFile(file);
+
+      if (isImage) {
+        mediaKind = "image";
+        if (videoEl) {
+          videoEl.pause();
+          videoEl.removeAttribute("src");
+          videoEl.style.display = "none";
+        }
+        if (imageEl) {
+          imageEl.style.display = "block";
+          imageEl.src = currentObjectUrl;
+        }
+
+        let animated = false;
+        const mime = file.type || (file.name?.toLowerCase().endsWith(".gif") ? "image/gif" : "");
+        if (typeof ImageDecoder === "function" && mime) {
+          try {
+            const supported = await ImageDecoder.isTypeSupported(mime);
+            if (supported) {
+              const bytes = await file.arrayBuffer();
+              const dec = new ImageDecoder({ data: bytes, type: mime });
+              await dec.tracks.ready;
+              const track = dec.tracks.selectedTrack;
+              const frameCount = track ? track.frameCount : 1;
+              if (frameCount > 1) {
+                animated = true;
+                gifDecoder = dec;
+                let frameIdx = 0;
+                const stepGif = async () => {
+                  if (!running || mediaKind !== "image" || gifDecoder !== dec) return;
+                  if (paused) {
+                    gifTimer = setTimeout(stepGif, 120);
+                    return;
+                  }
+                  try {
+                    const res = await dec.decode({ frameIndex: frameIdx });
+                    const vf = res.image;
+                    const { width, height } = fitMediaSize(vf.displayWidth || vf.codedWidth, vf.displayHeight || vf.codedHeight);
+                    if (videoCanvas.width !== width || videoCanvas.height !== height) {
+                      videoCanvas.width = width;
+                      videoCanvas.height = height;
+                    }
+                    videoCtx.clearRect(0, 0, width, height);
+                    videoCtx.drawImage(vf, 0, 0, width, height);
+                    const delayMs = Math.max(20, Math.min(2000, Math.round((vf.duration || 100000) / 1000)));
+                    vf.close();
+                    sendCanvasFrame(width, height, true);
+                    frameIdx = (frameIdx + 1) % frameCount;
+                    gifTimer = setTimeout(stepGif, delayMs);
+                  } catch {
+                    frameIdx = (frameIdx + 1) % frameCount;
+                    gifTimer = setTimeout(stepGif, 100);
+                  }
+                };
+                stepGif();
+              } else {
+                dec.close();
+              }
+            }
+          } catch {}
+        }
+
+        if (!animated) {
+          await new Promise((resolve, reject) => {
+            if (imageEl.complete && imageEl.naturalWidth > 0) { resolve(); return; }
+            const cleanup = () => {
+              imageEl.removeEventListener("load", loaded);
+              imageEl.removeEventListener("error", failed);
+            };
+            const loaded = () => { cleanup(); resolve(); };
+            const failed = () => { cleanup(); reject(new Error("This image could not be decoded. Try PNG, JPG, WebP, or GIF.")); };
+            imageEl.addEventListener("load", loaded);
+            imageEl.addEventListener("error", failed);
+          });
+          const { width, height } = fitMediaSize(imageEl.naturalWidth, imageEl.naturalHeight);
+          videoCanvas.width = width;
+          videoCanvas.height = height;
+          videoCtx.clearRect(0, 0, width, height);
+          videoCtx.drawImage(imageEl, 0, 0, width, height);
+          sendCanvasFrame(width, height, true);
+        }
+
+        document.getElementById("fileName").textContent = file.name;
+        document.getElementById("fileName").title = file.name;
+        sendToParent({ type: "imageLoaded", name: file.name, animated });
+        rememberFile(file);
+      } else {
+        mediaKind = "video";
+        if (imageEl) {
+          imageEl.style.display = "none";
+          imageEl.removeAttribute("src");
+        }
+        if (videoEl) videoEl.style.display = "block";
+        await new Promise((resolve, reject) => {
+          const cleanup = () => {
+            videoEl.removeEventListener("loadeddata", loaded);
+            videoEl.removeEventListener("error", failed);
+          };
+          const loaded = () => { cleanup(); resolve(); };
+          const failed = () => { cleanup(); reject(new Error("This video could not be decoded. Try an MP4 or WebM file.")); };
+          videoEl.addEventListener("loadeddata", loaded);
+          videoEl.addEventListener("error", failed);
+          videoEl.preload = "auto";
+          videoEl.src = currentObjectUrl;
+          // Start decoding before waiting for loadeddata, including in an iframe.
+          videoEl.play().catch(() => {});
+        });
+        document.getElementById("fileName").textContent = file.name;
+        document.getElementById("fileName").title = file.name;
+        document.getElementById("dropZone").style.display = "none";
+        document.getElementById("playerWrap").style.display = "flex";
+        sendToParent({ type: "videoLoaded", name: file.name });
+        rememberFile(file);
+      }
     } else {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (running) {

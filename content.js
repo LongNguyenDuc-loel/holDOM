@@ -56,8 +56,15 @@
     const next = HolDOMUI.normalize({ ...before, ...patch });
     ({ colorMode, hdMode, hdDensity, displayOpacity, preserveContent, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs } = next);
     const rebuild = ["hdMode", "hdDensity", "preserveContent", "preserveGaps", "maintainAspect"].some(key => before[key] !== next[key]);
-    if (rebuild && mode === "running") rebuildGridForDensity();
-    else if (before.displayOpacity !== next.displayOpacity && mode === "running") syncOverlayOpacity();
+    if (rebuild && mode === "running") {
+      rebuildGridForDensity();
+      if (activeEngine === "video") postToRunner({ type: "resendFrame" });
+    } else if (mode === "running") {
+      if (before.displayOpacity !== next.displayOpacity) syncOverlayOpacity();
+      if (activeEngine === "video" && (before.colorMode !== next.colorMode || before.displayOpacity !== next.displayOpacity)) {
+        postToRunner({ type: "resendFrame" });
+      }
+    }
     syncHudSettings();
     if (persist) {
       try {
@@ -723,6 +730,7 @@
       }
       colorMode = oldColorMode;
       syncHudSettings();
+      if (activeEngine === "video") postToRunner({ type: "resendFrame" });
       return;
     }
     if (chosenEngine === "video") {
@@ -1749,7 +1757,7 @@
     const isRetro = activeEngine === "retro";
     const isWad = !isVideo && !isRetro && Boolean(pendingPickWad || pendingCustomWad);
     const currentMediaKey = isVideo ? "video" : isRetro ? "retro" : isWad ? "wad" : "doom";
-    const modeName = isVideo ? "Video" : isRetro ? "Retro ROM" : isWad ? "WAD" : "Freedoom";
+    const modeName = isVideo ? "Media" : isRetro ? "Retro ROM" : isWad ? "WAD" : "Freedoom";
 
     const header = document.createElement("div");
     Object.assign(header.style, {
@@ -1931,7 +1939,7 @@
       { key: "doom", label: "Freedoom" },
       { key: "wad", label: "WAD" },
       { key: "retro", label: "Retro" },
-      { key: "video", label: "Video" },
+      { key: "video", label: "Media" },
     ];
     for (const item of mediaChoices) {
       const isActive = item.key === currentMediaKey;
@@ -2559,7 +2567,7 @@
         const loadingHistory = new URL(runnerIframe.src).searchParams.has("history");
         badge.textContent = loadingHistory ? "Loading saved file" :
           data.waitingForWad ? "Choose a WAD" :
-          activeEngine === "video" ? "Choose a video" : activeEngine === "retro" ? "Choose a ROM" : "Running";
+          activeEngine === "video" ? "Choose media" : activeEngine === "retro" ? "Choose a ROM" : "Running";
         badge.style.color = activeEngine === "doom" && !data.waitingForWad ? "#4ade80" : "#a1a1aa";
       }
       return;
@@ -2603,6 +2611,19 @@
         badge.style.color = "#4ade80";
       }
       // Collapse 1:1 mirror once ROM is loaded so the webpage itself is the screen
+      setPreviewVisible(false);
+      return;
+    }
+
+    if (data.type === "imageLoaded") {
+      paused = false;
+      const badge = hudEl?.querySelector("#doom-hud-status");
+      if (badge) {
+        badge.textContent = data.animated ? "GIF" : "Image";
+        badge.style.color = "#4ade80";
+      }
+      const bar = hudEl?.querySelector("#doom-video-controls");
+      if (bar) bar.style.display = "none";
       setPreviewVisible(false);
       return;
     }

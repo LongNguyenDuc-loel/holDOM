@@ -251,7 +251,7 @@
   </div>
 
   <div id="videoApp">
-    <input id="fileInput" type="file" accept="video/*" />
+    <input id="fileInput" type="file" accept="video/*,image/*" />
     <div id="dropZone">
       <div class="title" data-copy="runner.dropVideoTitle"></div>
       <div class="sub" data-copy="runner.dropVideoSub"></div>
@@ -259,6 +259,7 @@
     </div>
     <div id="playerWrap">
       <video id="videoEl" controls loop playsinline></video>
+      <img id="imageEl" alt="" style="display:none;width:100%;flex:1;min-height:0;background:#000;border-radius:6px;object-fit:contain;" />
       <div id="videoMeta">
         <span id="fileName"></span>
         <button id="changeBtn" class="mini-btn" type="button" data-copy="runner.changeVideo"></button>

@@ -134,7 +134,8 @@
         const meta = document.createElement("span");
         meta.className = "holdom-history-meta";
         const size = item.size >= 1048576 ? `${(item.size / 1048576).toFixed(1)} MB` : `${Math.ceil(item.size / 1024)} KB`;
-        meta.textContent = `${item.engine === "doom" ? "WAD" : item.engine === "retro" ? "ROM" : "Video"} · ${size} · ${new Date(item.lastUsed).toLocaleDateString()}`;
+        const isImg = item.engine === "video" && /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(item.name || "");
+        meta.textContent = `${item.engine === "doom" ? "WAD" : item.engine === "retro" ? "ROM" : isImg ? "Image" : "Video"} · ${size} · ${new Date(item.lastUsed).toLocaleDateString()}`;
         info.append(name, meta);
         const play = document.createElement("button");
         play.className = "holdom-history-play";

@@ -24,8 +24,8 @@ const COPY = {
     freedoomTitle: "Freedoom-mostly 4 demo",
     freedoomSub: "D**M has proprietary assets, and I have half a bowl of noodles left.",
 
-    videoTitle: "Local video",
-    videoSub: "Import Bad Apple. Acquire a billion views. Retire at 23. :]",
+    videoTitle: "Local media",
+    videoSub: "MP4 · WebM · GIF · PNG · JPG — Bad Apple or memes, your call. :]",
 
     hintDoom: "No setup. Go forth and make questionable decisions.",
     hintWad: "Bring your own .WAD (doom1.wad, doom2.wad, or whatever eldritch mod).",
@@ -170,11 +170,11 @@ const COPY = {
 
     chooseRom: "Choose ROM File",
 
-    dropVideoTitle: "Feed the div a video",
+    dropVideoTitle: "Feed the div a video or image",
 
-    dropVideoSub: "100% local playback. I can't even afford a server to steal your data.",
+    dropVideoSub: "MP4, WebM, GIF, PNG, JPG — 100% local. I can't even afford a server to steal your data.",
 
-    chooseVideo: "Choose Video File",
+    chooseVideo: "Choose Media File",
 
     loadWad: "Load .WAD",
     loadRom: "Load ROM",
