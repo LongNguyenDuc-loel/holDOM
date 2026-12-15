@@ -14,7 +14,14 @@
           db.createObjectStore("saves", { keyPath: "key" });
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          database = null;
+        };
+        resolve(db);
+      };
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error("Close other holDOM windows and try again."));
     }).catch(error => { database = null; throw error; });

@@ -119,7 +119,10 @@ function stopAutoSaveLoop() {
 
 async function quickSaveState(btn) {
   const R = globalThis.HolDOMStrings?.COPY?.runner;
-  if (!running || !currentRomKey) return;
+  if (!running || !currentRomKey) {
+    sendToParent({ type: "saveResult", ok: false, message: "Not running" });
+    return;
+  }
   try {
     if (retroSystem === "gb" && gbModule && gbEmuPtr) {
       const fd = gbModule._state_file_data_new();
@@ -134,16 +137,23 @@ async function quickSaveState(btn) {
         gbModule._file_data_delete(fd);
       }
       await flushBatterySave(true);
-      flashBtn(btn, R?.savedToast || "Saved ✓");
+      const msg = R?.savedToast || "Saved ✓";
+      flashBtn(btn, msg);
+      sendToParent({ type: "saveResult", ok: true, message: msg });
     } else if (retroSystem === "nes" && nesEmu) {
       await HolDOMHistory.saveData(`state:${currentRomKey}`, nesEmu.toJSON());
-      flashBtn(btn, R?.savedToast || "Saved ✓");
+      const msg = R?.savedToast || "Saved ✓";
+      flashBtn(btn, msg);
+      sendToParent({ type: "saveResult", ok: true, message: msg });
     } else if (retroSystem === "gba") {
       await flushBatterySave(true);
-      flashBtn(btn, R?.savedToast || "Saved ✓");
+      const msg = R?.savedToast || "Saved ✓";
+      flashBtn(btn, msg);
+      sendToParent({ type: "saveResult", ok: true, message: msg });
     }
   } catch {
     flashBtn(btn, "Save failed");
+    sendToParent({ type: "saveResult", ok: false, message: "Save failed" });
   }
 }
 
@@ -1278,6 +1288,18 @@ window.addEventListener("message", (event) => {
     case "videoMute":
       if (engine === "video" && videoEl) {
         videoEl.muted = Boolean(data.muted);
+      }
+      break;
+    case "quickSave":
+      if (engine === "retro") {
+        quickSaveState(document.getElementById("saveStateBtn"));
+      } else if (engine === "doom") {
+        const R = globalThis.HolDOMStrings?.COPY?.runner;
+        flushBatterySave(true).then((synced) => {
+          const msg = synced ? (R?.savedToast || "Saved ✓") : (R?.doomSaveHint || "Esc → Save Game");
+          flashBtn(document.getElementById("doomSyncSaveBtn"), msg, 1800);
+          sendToParent({ type: "saveResult", ok: synced, message: msg });
+        });
       }
       break;
     case "stop":

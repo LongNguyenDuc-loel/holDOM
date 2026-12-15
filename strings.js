@@ -128,6 +128,9 @@ const COPY = {
     controls: "Controls",
     controlsTitle: "How to operate this questionable machinery",
 
+    save: "Save",
+    saveTitle: "Quick save progress locally",
+
     changeDisplay: "Change display",
 
     preview: "Preview",

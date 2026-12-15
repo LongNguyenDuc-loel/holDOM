@@ -1245,7 +1245,7 @@
       display: "flex",
       flexDirection: "column",
       gap: "8px",
-      width: "min(372px, calc(100vw - 32px))",
+      width: "min(416px, calc(100vw - 32px))",
       maxWidth: "calc(100vw - 32px)",
       maxHeight: "calc(100vh - 32px)",
       overflowY: "auto",
@@ -1676,6 +1676,7 @@
       volOn: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`,
       volOff: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
       keys: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="10" x2="6.01" y2="10"/><line x1="10" y1="10" x2="10.01" y2="10"/><line x1="14" y1="10" x2="14.01" y2="10"/><line x1="18" y1="10" x2="18.01" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/></svg>`,
+      save: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>`,
       pick: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 3 7 17 2-7 7-2Z"/><path d="m13 13 6 6"/></svg>`,
       history: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.5 7"/><path d="M3 4v7h7"/><path d="M12 7v5l3 2"/></svg>`,
       screen: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
@@ -1710,6 +1711,9 @@
 
     const keysIconBtn = mkIconBtn(SVG.keys, H?.controls || "Controls", H?.controlsTitle || "Keyboard controls", () => {
       setRunnerPanel(runnerPanel === "controls" ? null : "controls");
+    });
+    const saveIconBtn = mkIconBtn(SVG.save, H?.save || "Save", H?.saveTitle || "Quick save progress locally", () => {
+      postToRunner({ type: "quickSave" });
     });
     const repickBtn = mkIconBtn(SVG.pick, H?.changeDisplay || "Change display", H?.changeDisplay || "Change display", () => startPicker(activeEngine));
     const previewBtn = mkIconBtn(SVG.screen, H?.preview || "Preview", H?.previewTitle || "Player preview", () => {
@@ -1764,6 +1768,7 @@
     btnRow.appendChild(muteIconBtn);
     btnRow.appendChild(previewBtn);
     if (!isVideo) btnRow.appendChild(keysIconBtn);
+    if (!isVideo) btnRow.appendChild(saveIconBtn);
     btnRow.appendChild(settingsBtn);
     btnRow.appendChild(repickBtn);
     btnRow.appendChild(historyBtn);
@@ -2092,6 +2097,24 @@
       if (videoMuteBtnEl) videoMuteBtnEl.textContent = videoMuted ? "🔇" : "🔊";
       const badge = hudEl?.querySelector("#doom-hud-status");
       if (badge) badge.textContent = paused ? "Paused" : "Playing";
+      return;
+    }
+
+    if (data.type === "saveResult") {
+      const badge = hudEl?.querySelector("#doom-hud-status");
+      if (badge) {
+        const prevText = badge.textContent;
+        const prevColor = badge.style.color;
+        badge.textContent = data.message || (data.ok ? "Saved ✓" : "Save failed");
+        badge.style.color = data.ok ? "#ffc05a" : "#fbbf24";
+        clearTimeout(badge._saveFlashTimer);
+        badge._saveFlashTimer = setTimeout(() => {
+          if (badge.textContent === (data.message || (data.ok ? "Saved ✓" : "Save failed"))) {
+            badge.textContent = prevText;
+            badge.style.color = prevColor;
+          }
+        }, 1800);
+      }
       return;
     }
 
