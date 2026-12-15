@@ -2,16 +2,13 @@
   if (globalThis.HolDOMHistory) return;
   const LIMIT = 10;
   let database;
+  let savesDatabase;
   function open() {
     if (!database) database = new Promise((resolve, reject) => {
-      const request = indexedDB.open("holdom-file-history", 2);
+      const request = indexedDB.open("holdom-file-history");
       request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains("files")) {
-          db.createObjectStore("files", { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains("saves")) {
-          db.createObjectStore("saves", { keyPath: "key" });
+        if (!request.result.objectStoreNames.contains("files")) {
+          request.result.createObjectStore("files", { keyPath: "id" });
         }
       };
       request.onsuccess = () => {
@@ -27,8 +24,29 @@
     }).catch(error => { database = null; throw error; });
     return database;
   }
+  function openSaves() {
+    if (!savesDatabase) savesDatabase = new Promise((resolve, reject) => {
+      const request = indexedDB.open("holdom-saves", 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains("saves")) {
+          request.result.createObjectStore("saves", { keyPath: "key" });
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          savesDatabase = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Save storage is busy."));
+    }).catch(error => { savesDatabase = null; throw error; });
+    return savesDatabase;
+  }
   async function transact(mode, action, storeName = "files") {
-    const db = await open();
+    const db = storeName === "saves" ? await openSaves() : await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, mode);
       let result;

@@ -460,7 +460,10 @@ async function bootChocolateDoom(wadName, wadBytes) {
     const runtimeWadPath = `/iwads/${wadName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
     currentWadKey = `doom:${wadName.toLowerCase()}:${wadBytes.byteLength}`;
     lastDoomSaveSig = "";
-    const savedDoomFiles = await HolDOMHistory.loadData(`sram:${currentWadKey}`).catch(() => null);
+    const savedDoomFiles = await Promise.race([
+      HolDOMHistory.loadData(`sram:${currentWadKey}`).catch(() => null),
+      new Promise((r) => setTimeout(() => r(null), 1200)),
+    ]);
 
     const doomModule = await createDoomModule({
       canvas: doomCanvas,
