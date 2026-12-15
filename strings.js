@@ -12,7 +12,7 @@ const COPY = {
     play: "Play",
     display: "Display",
     settings: "Settings",
-    history: "Evidence",
+    history: "Recent",
   },
 
   play: {
@@ -47,10 +47,10 @@ const COPY = {
     targetPickingCount: "Click something that has done nothing wrong.",
     targetPickingBadge: "Hunting",
 
-    ctaPickPlay: "and then Play",
-    ctaPickFile: "and then Play(but louder)",
-    ctaReusePlay: "It hasn't suffered enough",
-    ctaReuseFile: "Feed it another file",
+    ctaPickPlay: "Pick Display & Play",
+    ctaPickFile: "Pick Display & Load File",
+    ctaReusePlay: "Play on Current Display",
+    ctaReuseFile: "Load File on Current Display",
 
     ctaStarting: "Making poor decisions...",
     ctaOpeningPicker: "Deploying div acquisition technology...",
@@ -63,7 +63,7 @@ const COPY = {
     previewSub: "Revenue is temporary. Bad Apple is eternal.",
     previewFooter: "Simulated suffering. Actual suffering may vary.",
 
-    paletteSection: "Choose the color of suffering",
+    paletteSection: "Color Palette",
     paletteRgb: "RGB",
     paletteGrayscale: "Grayscale",
     paletteNative: "Native",
@@ -87,7 +87,7 @@ const COPY = {
   settings: {
     scopeNote: "Configure the consequences of your actions.",
 
-    sectionLabel: "Hostage management",
+    sectionLabel: "Tab Behavior",
 
     pauseInactiveTitle: "Pause inactive tabs",
     pauseInactiveSub: "Your CPU also has a family.",
@@ -95,11 +95,11 @@ const COPY = {
     muteInactiveTitle: "Mute inactive tabs",
     muteInactiveSub: "Four copies of Bad Apple is not surround sound.",
 
-    stopButton: "Release Hostage & Restore Page",
+    stopButton: "Stop & Restore Page",
   },
 
   history: {
-    title: "History",
+    title: "Recent files",
 
     note: "Latest 10 cuz apparently database is expensive",
 
