@@ -1762,11 +1762,11 @@
 
     btnRow.appendChild(pauseIconBtn);
     btnRow.appendChild(muteIconBtn);
-    if (!isVideo) btnRow.appendChild(keysIconBtn);
-    btnRow.appendChild(repickBtn);
     btnRow.appendChild(previewBtn);
-    btnRow.appendChild(historyBtn);
+    if (!isVideo) btnRow.appendChild(keysIconBtn);
     btnRow.appendChild(settingsBtn);
+    btnRow.appendChild(repickBtn);
+    btnRow.appendChild(historyBtn);
     btnRow.appendChild(stopBtn);
 
     // Compact video media bar (Play/Pause + Scrubber + Time + Mute) so controls stay handy when 1:1 is collapsed
