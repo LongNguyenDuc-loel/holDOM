@@ -35,8 +35,8 @@
     .holdom-ui .holdom-density:has(input:disabled) { opacity:.45; }
     .holdom-ui .holdom-density-top, .holdom-ui .holdom-density-ends { display:flex; justify-content:space-between; margin-bottom:6px; font-size:11px; }
     .holdom-ui .holdom-density-top output { color:var(--holdom-accent); font-weight:750; }
-    .holdom-ui input[type="range"] { -webkit-appearance:none !important; appearance:none !important; width:100% !important; height:18px !important; background:transparent !important; cursor:pointer !important; margin:0 !important; padding:0 !important; border:none !important; }
-    .holdom-ui input[type="range"]::-webkit-slider-runnable-track { height:4px !important; border-radius:999px !important; background:#3a3a44 !important; border:none !important; }
+    .holdom-ui input[type="range"] { -webkit-appearance:none !important; appearance:none !important; width:100% !important; height:4px !important; background:#454552 !important; border-radius:999px !important; cursor:pointer !important; margin:7px 0 !important; padding:0 !important; border:none !important; display:block !important; }
+    .holdom-ui input[type="range"]::-webkit-slider-runnable-track { -webkit-appearance:none !important; height:4px !important; border-radius:999px !important; background:#454552 !important; border:none !important; }
     .holdom-ui input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none !important; appearance:none !important; width:14px !important; height:14px !important; border-radius:50% !important; background:var(--holdom-accent) !important; border:2px solid #141416 !important; margin-top:-5px !important; box-shadow:0 1px 4px rgba(0,0,0,0.5) !important; }
     .holdom-ui .holdom-density-ends { font-size:9px; margin-top:4px; color:var(--holdom-muted); }
     .holdom-ui .holdom-palette { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:4px; background:#0d0d10; border:1px solid #ffffff08; border-radius:11px; margin-bottom:7px; }
