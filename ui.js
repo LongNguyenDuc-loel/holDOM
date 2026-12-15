@@ -2,7 +2,7 @@
   if (globalThis.HolDOMUI) return;
   const defaults = {
     selectedMedia: "doom", selectedSub: "gb", colorMode: "palette",
-    hdMode: true, hdDensity: 2, preserveContent: true, preserveGaps: false,
+    hdMode: true, hdDensity: 2, displayOpacity: 100, preserveContent: true, preserveGaps: false,
     maintainAspect: false, pauseInactiveTabs: true, muteInactiveTabs: true,
   };
   const S = globalThis.HolDOMStrings?.COPY;
@@ -65,6 +65,8 @@
     }
     if (["rgb", "grayscale", "palette"].includes(value.colorMode)) result.colorMode = value.colorMode;
     result.hdDensity = Math.max(1, Math.min(5, Math.round(Number(value.hdDensity) || 2)));
+    const rawOp = value.displayOpacity === undefined ? 100 : Number(value.displayOpacity);
+    result.displayOpacity = Math.max(15, Math.min(100, Math.round(Number.isFinite(rawOp) ? rawOp : 100)));
     if (["doom", "wad", "retro", "video"].includes(value.selectedMedia)) result.selectedMedia = value.selectedMedia;
     if (["gb", "gbc", "gba", "nes", "wad"].includes(value.selectedSub)) result.selectedSub = value.selectedSub;
     return result;
@@ -135,6 +137,17 @@
             block.querySelector("output").textContent = `${getSettings().hdDensity}×`;
           });
           container.append(block);
+
+          const opBlock = document.createElement("div");
+          opBlock.className = "holdom-density";
+          opBlock.innerHTML = `<div class="holdom-density-top"><span>${S?.display.opacityLabel || "Display opacity"}</span><output></output></div><input type="range" min="15" max="100" step="5" aria-label="${S?.display.opacityLabel || "Display opacity"}"><div class="holdom-density-ends"><span>${S?.display.opacityLow || "Stealth"}</span><span>${S?.display.opacityHigh || "Full"}</span></div>`;
+          const opSlider = opBlock.querySelector("input");
+          opSlider.addEventListener("input", () => onChange({ displayOpacity: Number(opSlider.value) }));
+          syncers.push(() => {
+            opSlider.value = String(getSettings().displayOpacity);
+            opBlock.querySelector("output").textContent = `${getSettings().displayOpacity}%`;
+          });
+          container.append(opBlock);
         }
       }
     }

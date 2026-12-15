@@ -149,6 +149,8 @@ function drawDisplayPreview() {
   const h = canvas.height;
   ctx.fillStyle = "#111114";
   ctx.fillRect(0, 0, w, h);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0.15, Math.min(1, (settings.displayOpacity ?? 100) / 100));
 
   const cols = settings.hdMode ? 12 + settings.hdDensity * 6 : 12;
   const rows = settings.hdMode ? 6 + settings.hdDensity * 3 : 6;
@@ -189,6 +191,7 @@ function drawDisplayPreview() {
       );
     }
   }
+  ctx.restore();
 }
 
 async function getActiveTab() {

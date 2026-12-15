@@ -20,6 +20,7 @@
   let colorMode = "palette"; // "rgb" | "grayscale" | "palette"
   let hdMode = true; // Controls HD subdivision on both GitHub/GitLab and normal tables/divs
   let hdDensity = 2; // 1..5 slider level when HD is enabled
+  let displayOpacity = 100; // 15..100 display opacity percentage
   let preserveContent = true;
   let preserveGaps = false;
   let maintainAspect = false;
@@ -40,15 +41,23 @@
   let syncHudSettings = () => {};
 
   function currentSettings() {
-    return { colorMode, hdMode, hdDensity, preserveContent, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs };
+    return { colorMode, hdMode, hdDensity, displayOpacity, preserveContent, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs };
+  }
+
+  function syncOverlayOpacity() {
+    const op = String(Math.max(0.15, Math.min(1, displayOpacity / 100)));
+    for (const ov of subGridOverlays) {
+      if (ov.overlay) ov.overlay.style.opacity = op;
+    }
   }
 
   function applySettings(patch, persist = true) {
     const before = currentSettings();
     const next = HolDOMUI.normalize({ ...before, ...patch });
-    ({ colorMode, hdMode, hdDensity, preserveContent, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs } = next);
+    ({ colorMode, hdMode, hdDensity, displayOpacity, preserveContent, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs } = next);
     const rebuild = ["hdMode", "hdDensity", "preserveContent", "preserveGaps", "maintainAspect"].some(key => before[key] !== next[key]);
     if (rebuild && mode === "running") rebuildGridForDensity();
+    else if (before.displayOpacity !== next.displayOpacity && mode === "running") syncOverlayOpacity();
     syncHudSettings();
     if (persist) {
       try {
@@ -82,12 +91,16 @@
   // Picker state
   let hoveredEl = null;
   let previewMatches = [];
-  let pickerMode = "group"; // "group" | "single"
+  let pickerMode = "group"; // "group" | "single" | "box"
   const customSelectedEls = new Set();
   let pickerUndoStack = [];
   let pickerRedoStack = [];
   let stagedSelector = null;
   let stagedLabel = "";
+  let boxDragging = false;
+  let boxStartX = 0;
+  let boxStartY = 0;
+  let boxOverlayEl = null;
   let pickerBanner = null;
   let styleEl = null;
 
@@ -132,6 +145,12 @@
       }
       [data-holdom-surface] button {
         transition: transform 240ms cubic-bezier(.22, 1.5, .45, 1), background 160ms;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        box-sizing: border-box !important;
+        white-space: nowrap !important;
+        text-transform: none !important;
+        letter-spacing: normal !important;
       }
       [data-holdom-surface] button:active { transform: scale(.94); }
       [data-holdom-surface] button:focus-visible {
@@ -512,6 +531,7 @@
     const modes = [
       { id: "group", label: "Group", title: "Click to add/remove a whole same-class group" },
       { id: "single", label: "Single", title: "Click to add/remove 1 individual element" },
+      { id: "box", label: "Box", title: "Drag a rectangle to select elements inside (Alt+drag to remove)" },
     ];
     const refreshModeButtons = () => {
       for (const m of modes) {
@@ -546,7 +566,7 @@
         const engineTitle =
           activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
         updatePickerBanner(
-          `${engineTitle} — ${pickerMode === "single" ? "Single tool" : "Group tool"} (${customSelectedEls.size} selected · click to toggle, then Play)`
+          `${engineTitle} — ${pickerMode === "box" ? "Drag a box to select (Alt+drag to remove)" : pickerMode === "single" ? "Single tool" : "Group tool"} (${customSelectedEls.size} selected)`
         );
       });
       modeBtns[m.id] = b;
@@ -724,6 +744,8 @@
     const engineTitle =
       activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
 
+    if (pickerMode === "box") return;
+
     if (pickerMode === "single") {
       if (!target || target === document.body || target === document.documentElement || !isVisible(target)) return;
       hoveredEl = target;
@@ -756,9 +778,122 @@
     updatePickerBanner(`${engineTitle} — Click to ${isSel ? "remove" : "add"} ${result.label} (${customSelectedEls.size} selected)`);
   }
 
+  function removeBoxOverlay() {
+    if (boxOverlayEl && boxOverlayEl.parentNode) {
+      boxOverlayEl.parentNode.removeChild(boxOverlayEl);
+    }
+    boxOverlayEl = null;
+    boxDragging = false;
+  }
+
+  function findElementsInBox(left, top, right, bottom) {
+    const bw = right - left;
+    const bh = bottom - top;
+    if (bw < 6 || bh < 6) return [];
+    const candidates = [];
+    const all = document.body.querySelectorAll("*");
+    for (const el of all) {
+      if (isOwnUi(el) || !isVisible(el)) continue;
+      const tag = el.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "LINK" || tag === "META" || tag === "BR" || tag === "HR") continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 6 || r.height < 6) continue;
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const centerInside = cx >= left && cx <= right && cy >= top && cy <= bottom;
+      if (!centerInside) continue;
+      if (r.width > bw * 1.6 && r.height > bh * 1.6) continue;
+      candidates.push(el);
+    }
+    const candSet = new Set(candidates);
+    return candidates.filter((el) => {
+      for (const other of candSet) {
+        if (other !== el && el.contains(other)) return false;
+      }
+      return true;
+    });
+  }
+
+  function onPickerMouseDown(e) {
+    if (mode !== "picking" || pickerMode !== "box") return;
+    if (e.button !== 0 || isOwnUi(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    removeBoxOverlay();
+    boxDragging = true;
+    boxStartX = e.clientX;
+    boxStartY = e.clientY;
+    boxOverlayEl = document.createElement("div");
+    boxOverlayEl.setAttribute("data-doom-everywhere-ui", "true");
+    Object.assign(boxOverlayEl.style, {
+      position: "fixed",
+      left: `${boxStartX}px`,
+      top: `${boxStartY}px`,
+      width: "0px",
+      height: "0px",
+      border: e.altKey ? "2px dashed #f87171" : "2px dashed #ffc05a",
+      background: e.altKey ? "rgba(248, 113, 113, 0.14)" : "rgba(255, 192, 90, 0.14)",
+      borderRadius: "4px",
+      pointerEvents: "none",
+      zIndex: "2147483646",
+    });
+    document.body.appendChild(boxOverlayEl);
+  }
+
+  function onPickerBoxMove(e) {
+    if (!boxDragging || !boxOverlayEl) return;
+    const x0 = Math.min(boxStartX, e.clientX);
+    const y0 = Math.min(boxStartY, e.clientY);
+    const x1 = Math.max(boxStartX, e.clientX);
+    const y1 = Math.max(boxStartY, e.clientY);
+    boxOverlayEl.style.left = `${x0}px`;
+    boxOverlayEl.style.top = `${y0}px`;
+    boxOverlayEl.style.width = `${x1 - x0}px`;
+    boxOverlayEl.style.height = `${y1 - y0}px`;
+  }
+
+  function onPickerMouseUp(e) {
+    if (!boxDragging) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const x0 = Math.min(boxStartX, e.clientX);
+    const y0 = Math.min(boxStartY, e.clientY);
+    const x1 = Math.max(boxStartX, e.clientX);
+    const y1 = Math.max(boxStartY, e.clientY);
+    removeBoxOverlay();
+
+    const hits = findElementsInBox(x0, y0, x1, y1);
+    if (hits.length === 0) return;
+    pushPickerUndo();
+    const removing = e.altKey;
+    for (const el of hits) {
+      if (removing) {
+        customSelectedEls.delete(el);
+        el.removeAttribute("data-doom-picker-selected");
+      } else {
+        customSelectedEls.add(el);
+        el.setAttribute("data-doom-picker-selected", "true");
+      }
+    }
+    stagedSelector = null;
+    stagedLabel = "";
+    updatePickerActionBtns();
+    const engineTitle =
+      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+    updatePickerBanner(`${engineTitle} — ${removing ? "Removed" : "Added"} ${hits.length} (${customSelectedEls.size} selected)`);
+  }
+
   function onPickerClick(e) {
     if (mode !== "picking") return;
     if (isOwnUi(e.target)) return;
+    if (pickerMode === "box") {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      return;
+    }
 
     e.preventDefault();
     e.stopPropagation();
@@ -871,6 +1006,9 @@
     }
 
     document.addEventListener("mousemove", onPickerMouseMove, true);
+    document.addEventListener("mousedown", onPickerMouseDown, true);
+    document.addEventListener("mousemove", onPickerBoxMove, true);
+    document.addEventListener("mouseup", onPickerMouseUp, true);
     document.addEventListener("click", onPickerClick, true);
     document.addEventListener("keydown", onPickerKeyDown, true);
   }
@@ -879,10 +1017,14 @@
     if (cancelled) pendingHistoryId = null;
     clearPickerHighlights();
     clearCustomSelection();
+    removeBoxOverlay();
     pickerUndoStack = [];
     pickerRedoStack = [];
     removePickerBanner();
     document.removeEventListener("mousemove", onPickerMouseMove, true);
+    document.removeEventListener("mousedown", onPickerMouseDown, true);
+    document.removeEventListener("mousemove", onPickerBoxMove, true);
+    document.removeEventListener("mouseup", onPickerMouseUp, true);
     document.removeEventListener("click", onPickerClick, true);
     document.removeEventListener("keydown", onPickerKeyDown, true);
     if (mode === "picking") {
@@ -1146,6 +1288,7 @@
           gap: preserveGaps ? "1px" : "0px",
           borderRadius: "4px",
           overflow: "hidden",
+          opacity: String(Math.max(0.15, Math.min(1, displayOpacity / 100))),
           pointerEvents: "none",
           zIndex: "2147483640",
         });
@@ -1237,6 +1380,7 @@
             gridTemplateRows: `repeat(${subRows}, 1fr)`,
             gap: preserveGaps ? "1px" : "0px",
             background: "#09090b",
+            opacity: String(Math.max(0.15, Math.min(1, displayOpacity / 100))),
             pointerEvents: "none",
             zIndex: preserveContent ? "-1" : "2147483640",
           });
@@ -1481,11 +1625,12 @@
       return;
     }
 
+    const directAlpha = displayOpacity < 100 ? (displayOpacity / 100).toFixed(2) : null;
     for (let i = 0; i < n; i++) {
       const p = pixels[i];
       let cssColor;
       if (p.letterbox) {
-        cssColor = "#09090b";
+        cssColor = directAlpha && !p.isSubTile ? `rgba(9,9,11,${directAlpha})` : "#09090b";
       } else {
         const w = p.x1 - p.x0;
         const h = p.y1 - p.y0;
@@ -1509,9 +1654,9 @@
         const b = (bSum / count) | 0;
         if (useGrayscale) {
           const gray = (0.299 * r + 0.587 * g + 0.114 * b) | 0;
-          cssColor = `rgb(${gray},${gray},${gray})`;
+          cssColor = directAlpha && !p.isSubTile ? `rgba(${gray},${gray},${gray},${directAlpha})` : `rgb(${gray},${gray},${gray})`;
         } else {
-          cssColor = `rgb(${r},${g},${b})`;
+          cssColor = directAlpha && !p.isSubTile ? `rgba(${r},${g},${b},${directAlpha})` : `rgb(${r},${g},${b})`;
         }
       }
 
@@ -1618,13 +1763,16 @@
       borderBottom: "1px solid #232329",
     });
 
-    // Keep HUD clamped inside the viewport during drag, resize, or panel expand
+    // Keep HUD clamped inside the visible viewport (excluding scrollbars)
     const HUD_MARGIN = 8;
+    const getViewportSize = () => ({
+      vw: document.documentElement?.clientWidth || window.innerWidth,
+      vh: document.documentElement?.clientHeight || window.innerHeight,
+    });
     const clampHudToViewport = () => {
       if (!hudEl) return;
       const rect = hudEl.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      const { vw, vh } = getViewportSize();
       if (hudEl.style.left && hudEl.style.left !== "auto") {
         const maxLeft = Math.max(HUD_MARGIN, vw - rect.width - HUD_MARGIN);
         const clampedLeft = Math.min(Math.max(HUD_MARGIN, rect.left), maxLeft);
@@ -1671,8 +1819,9 @@
     const onDragMove = (e) => {
       if (!dragging || !hudEl) return;
       const rect = hudEl.getBoundingClientRect();
-      const maxLeft = Math.max(HUD_MARGIN, window.innerWidth - rect.width - HUD_MARGIN);
-      const maxTop = Math.max(HUD_MARGIN, window.innerHeight - rect.height - HUD_MARGIN);
+      const { vw, vh } = getViewportSize();
+      const maxLeft = Math.max(HUD_MARGIN, vw - rect.width - HUD_MARGIN);
+      const maxTop = Math.max(HUD_MARGIN, vh - rect.height - HUD_MARGIN);
       const nextLeft = Math.min(Math.max(HUD_MARGIN, e.clientX - dragOffsetX), maxLeft);
       const nextTop = Math.min(Math.max(HUD_MARGIN, e.clientY - dragOffsetY), maxTop);
       hudEl.style.left = `${Math.round(nextLeft)}px`;
@@ -1684,9 +1833,10 @@
       header.style.cursor = "grab";
       if (hudEl) {
         const rect = hudEl.getBoundingClientRect();
+        const { vh } = getViewportSize();
         // Anchor to bottom when parked in the lower half so expanding panels pop upward
-        if (rect.top + rect.height / 2 > window.innerHeight / 2) {
-          const bottomPx = Math.max(HUD_MARGIN, Math.round(window.innerHeight - rect.bottom));
+        if (rect.top + rect.height / 2 > vh / 2) {
+          const bottomPx = Math.max(HUD_MARGIN, Math.round(vh - rect.bottom));
           hudEl.style.bottom = `${bottomPx}px`;
           hudEl.style.top = "auto";
         }

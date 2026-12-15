@@ -76,6 +76,10 @@ const COPY = {
     densityLow: "Boiled potato",
     densityHigh: "Chromium memorial service",
 
+    opacityLabel: "Display opacity",
+    opacityLow: "Stealth mode",
+    opacityHigh: "Full blast",
+
     hdModeTitle: "HD",
     hdModeSub: "Dont squeeze all in 1 pixel please? :b?",
 
