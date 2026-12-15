@@ -22,6 +22,7 @@
   let hdDensity = 2; // 1..5 slider level when HD is enabled
   let displayOpacity = 100; // 15..100 display opacity percentage
   let preserveContent = true;
+  let adaptiveContrast = false;
   let preserveGaps = false;
   let maintainAspect = false;
   let pauseInactiveTabs = true;
@@ -41,7 +42,16 @@
   let syncHudSettings = () => {};
 
   function currentSettings() {
-    return { colorMode, hdMode, hdDensity, displayOpacity, preserveContent, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs };
+    return { colorMode, hdMode, hdDensity, displayOpacity, preserveContent, adaptiveContrast, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs };
+  }
+
+  function clearAdaptiveContrast() {
+    for (const ov of subGridOverlays) {
+      if (ov.container && ov.contrastMode) {
+        ov.container.removeAttribute("data-holdom-contrast");
+        ov.contrastMode = null;
+      }
+    }
   }
 
   function syncOverlayOpacity() {
@@ -54,14 +64,16 @@
   function applySettings(patch, persist = true) {
     const before = currentSettings();
     const next = HolDOMUI.normalize({ ...before, ...patch });
-    ({ colorMode, hdMode, hdDensity, displayOpacity, preserveContent, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs } = next);
+    ({ colorMode, hdMode, hdDensity, displayOpacity, preserveContent, adaptiveContrast, preserveGaps, maintainAspect, pauseInactiveTabs, muteInactiveTabs } = next);
     const rebuild = ["hdMode", "hdDensity", "preserveContent", "preserveGaps", "maintainAspect"].some(key => before[key] !== next[key]);
     if (rebuild && mode === "running") {
       rebuildGridForDensity();
       if (activeEngine === "video") postToRunner({ type: "resendFrame" });
     } else if (mode === "running") {
       if (before.displayOpacity !== next.displayOpacity) syncOverlayOpacity();
-      if (activeEngine === "video" && (before.colorMode !== next.colorMode || before.displayOpacity !== next.displayOpacity)) {
+      if (!adaptiveContrast || !preserveContent) clearAdaptiveContrast();
+      else if (before.adaptiveContrast !== next.adaptiveContrast) lastContrastTime = 0;
+      if (activeEngine === "video" && (before.colorMode !== next.colorMode || before.displayOpacity !== next.displayOpacity || before.adaptiveContrast !== next.adaptiveContrast)) {
         postToRunner({ type: "resendFrame" });
       }
     }
@@ -1552,14 +1564,12 @@
 
   let lastContrastTime = 0;
   function updateAdaptiveTextContrast(rgba, srcWidth) {
-    if (!preserveContent || subGridOverlays.length === 0) return;
+    if (!adaptiveContrast || !preserveContent || subGridOverlays.length === 0) {
+      clearAdaptiveContrast();
+      return;
+    }
     if (displayOpacity < 40) {
-      for (const ov of subGridOverlays) {
-        if (ov.container && ov.contrastMode) {
-          ov.container.removeAttribute("data-holdom-contrast");
-          ov.contrastMode = null;
-        }
-      }
+      clearAdaptiveContrast();
       return;
     }
     const now = performance.now();

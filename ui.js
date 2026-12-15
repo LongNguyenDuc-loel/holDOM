@@ -2,7 +2,7 @@
   if (globalThis.HolDOMUI) return;
   const defaults = {
     selectedMedia: "doom", selectedSub: "gb", colorMode: "palette",
-    hdMode: true, hdDensity: 2, displayOpacity: 100, preserveContent: true, preserveGaps: false,
+    hdMode: true, hdDensity: 2, displayOpacity: 100, preserveContent: true, adaptiveContrast: false, preserveGaps: false,
     maintainAspect: false, pauseInactiveTabs: true, muteInactiveTabs: true,
   };
   const S = globalThis.HolDOMStrings?.COPY;
@@ -10,6 +10,7 @@
     display: [
       ["hdMode", S?.display.hdModeTitle || "HD subdivision", S?.display.hdModeSub || "Split each element into smaller pixels."],
       ["preserveContent", S?.display.preserveContentTitle || "Preserve original content"],
+      ["adaptiveContrast", S?.display.adaptiveContrastTitle || "Adaptive text contrast"],
       ["preserveGaps", S?.display.preserveGapsTitle || "Preserve pixel gaps"],
       ["maintainAspect", S?.display.maintainAspectTitle || "Maintain aspect ratio"],
     ],
