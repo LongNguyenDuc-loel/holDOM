@@ -112,6 +112,7 @@ const COPY = {
 
   hud: {
     thisTabOnly: "Only for this tab",
+    switchMediaTitle: "Switch media without reopening the popup",
 
     pause: "Pause",
     resume: "Resume",

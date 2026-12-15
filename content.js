@@ -88,6 +88,7 @@
   // Runner state
   let runnerIframe = null;
   let hudEl = null;
+  let savedHudPos = null;
   let previewBtnEl = null;
   let videoPlayBtnEl = null;
   let videoMuteBtnEl = null;
@@ -1228,8 +1229,10 @@
     hudEl.setAttribute("aria-label", "holDOM player controls");
     Object.assign(hudEl.style, {
       position: "fixed",
-      bottom: "16px",
-      right: "16px",
+      bottom: savedHudPos ? "auto" : "16px",
+      right: savedHudPos ? "auto" : "16px",
+      left: savedHudPos ? savedHudPos.left : "auto",
+      top: savedHudPos ? savedHudPos.top : "auto",
       zIndex: "2147483647",
       background: "rgba(20, 20, 22, 0.96)",
       color: "#f4f4f5",
@@ -1247,10 +1250,13 @@
       maxHeight: "calc(100vh - 32px)",
       overflowY: "auto",
     });
+    savedHudPos = null;
 
     const isVideo = activeEngine === "video";
     const isRetro = activeEngine === "retro";
-    const modeName = isVideo ? "Video" : isRetro ? "Retro ROM" : "Freedoom";
+    const isWad = !isVideo && !isRetro && Boolean(pendingPickWad || pendingCustomWad);
+    const currentMediaKey = isVideo ? "video" : isRetro ? "retro" : isWad ? "wad" : "doom";
+    const modeName = isVideo ? "Video" : isRetro ? "Retro ROM" : isWad ? "WAD" : "Freedoom";
 
     const header = document.createElement("div");
     Object.assign(header.style, {
@@ -1308,8 +1314,120 @@
       <span style="color:#52525b;font-size:13px;letter-spacing:-1px;line-height:1;">⋮⋮</span>
       <strong style="color:#ffc05a;font-size:13px;font-weight:800;letter-spacing:-0.2px;">holDOM</strong>
       <span style="color:#3f3f46;">|</span>
-      <span style="color:#e4e4e7;font-size:12px;font-weight:500;">${modeName}</span>
     `;
+
+    const H = globalThis.HolDOMStrings?.COPY?.hud;
+    let switcherOpen = false;
+    const modeSwitchBtn = document.createElement("button");
+    modeSwitchBtn.type = "button";
+    modeSwitchBtn.title = H?.switchMediaTitle || "Switch media";
+    modeSwitchBtn.setAttribute("aria-expanded", "false");
+    Object.assign(modeSwitchBtn.style, {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "4px",
+      background: "transparent",
+      border: "1px solid transparent",
+      borderRadius: "6px",
+      color: "#e4e4e7",
+      fontSize: "12px",
+      fontWeight: "600",
+      padding: "2px 6px",
+      marginLeft: "-4px",
+      cursor: "pointer",
+      transition: "background 0.15s, border-color 0.15s, color 0.15s",
+    });
+    const modeLabelSpan = document.createElement("span");
+    modeLabelSpan.textContent = modeName;
+    const modeCaretSpan = document.createElement("span");
+    modeCaretSpan.textContent = "▾";
+    Object.assign(modeCaretSpan.style, {
+      fontSize: "10px",
+      color: "#a1a1aa",
+      transition: "transform 0.15s",
+    });
+    modeSwitchBtn.append(modeLabelSpan, modeCaretSpan);
+    modeSwitchBtn.addEventListener("mouseenter", () => {
+      modeSwitchBtn.style.background = "#232329";
+      modeSwitchBtn.style.borderColor = "#34343e";
+    });
+    modeSwitchBtn.addEventListener("mouseleave", () => {
+      if (!switcherOpen) {
+        modeSwitchBtn.style.background = "transparent";
+        modeSwitchBtn.style.borderColor = "transparent";
+      }
+    });
+
+    const modeSwitcherBar = document.createElement("div");
+    Object.assign(modeSwitcherBar.style, {
+      display: "none",
+      gridTemplateColumns: "repeat(4, 1fr)",
+      gap: "5px",
+      padding: "6px",
+      background: "#1a1a20",
+      border: "1px solid #2b2b33",
+      borderRadius: "8px",
+    });
+    const mediaChoices = [
+      { key: "doom", label: "Freedoom" },
+      { key: "wad", label: "WAD" },
+      { key: "retro", label: "Retro" },
+      { key: "video", label: "Video" },
+    ];
+    for (const item of mediaChoices) {
+      const isActive = item.key === currentMediaKey;
+      const optBtn = document.createElement("button");
+      optBtn.type = "button";
+      optBtn.textContent = item.label;
+      Object.assign(optBtn.style, {
+        background: isActive ? "rgba(255, 192, 90, 0.14)" : "#141416",
+        color: isActive ? "#ffc05a" : "#d4d4d8",
+        border: isActive ? "1px solid rgba(255, 192, 90, 0.55)" : "1px solid #2b2b33",
+        borderRadius: "6px",
+        padding: "5px 4px",
+        fontSize: "11px",
+        fontWeight: "600",
+        cursor: "pointer",
+        textAlign: "center",
+        transition: "background 0.12s, border-color 0.12s, color 0.12s",
+      });
+      optBtn.addEventListener("mouseenter", () => {
+        if (!isActive) {
+          optBtn.style.background = "#232329";
+          optBtn.style.borderColor = "#3f3f46";
+          optBtn.style.color = "#ffffff";
+        }
+      });
+      optBtn.addEventListener("mouseleave", () => {
+        if (!isActive) {
+          optBtn.style.background = "#141416";
+          optBtn.style.borderColor = "#2b2b33";
+          optBtn.style.color = "#d4d4d8";
+        }
+      });
+      optBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (hudEl && hudEl.style.left && hudEl.style.left !== "auto") {
+          savedHudPos = { left: hudEl.style.left, top: hudEl.style.top };
+        }
+        runOnCurrent(item.key, null, currentSettings());
+      });
+      modeSwitcherBar.appendChild(optBtn);
+    }
+
+    modeSwitchBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      switcherOpen = !switcherOpen;
+      modeSwitcherBar.style.display = switcherOpen ? "grid" : "none";
+      modeSwitchBtn.setAttribute("aria-expanded", String(switcherOpen));
+      modeCaretSpan.style.transform = switcherOpen ? "rotate(180deg)" : "rotate(0deg)";
+      modeSwitchBtn.style.background = switcherOpen ? "#232329" : "transparent";
+      modeSwitchBtn.style.borderColor = switcherOpen ? "#34343e" : "transparent";
+      modeSwitchBtn.style.color = switcherOpen ? "#ffc05a" : "#e4e4e7";
+    });
+    headerLeft.appendChild(modeSwitchBtn);
 
     const headerRight = document.createElement("div");
     Object.assign(headerRight.style, {
@@ -1467,7 +1585,6 @@
       stop: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>`,
     };
 
-    const H = globalThis.HolDOMStrings?.COPY?.hud;
     const pauseIconBtn = mkIconBtn(SVG.pause, H?.pause || "Pause", H?.pauseTitle || "Pause / Resume", (btn) => {
       paused = !paused;
       btn._setIcon(paused ? SVG.play : SVG.pause);
@@ -1658,6 +1775,7 @@
     }
 
     hudEl.appendChild(header);
+    hudEl.appendChild(modeSwitcherBar);
     hudEl.appendChild(runnerIframe);
     if (videoControlBar) hudEl.appendChild(videoControlBar);
     const notice = document.createElement("div");
