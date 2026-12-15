@@ -2009,13 +2009,19 @@
     if (mode !== "running") return;
 
     if (data.type === "ready") {
-      setRunnerPanel(runnerPanel);
+      if (data.booted && pendingPickWad) {
+        pendingPickWad = false;
+        setPreviewVisible(false);
+      } else {
+        setRunnerPanel(runnerPanel);
+      }
       const badge = hudEl?.querySelector("#doom-hud-status");
       if (badge) {
         const loadingHistory = new URL(runnerIframe.src).searchParams.has("history");
         badge.textContent = loadingHistory ? "Loading saved file" :
+          data.waitingForWad ? "Choose a WAD" :
           activeEngine === "video" ? "Choose a video" : activeEngine === "retro" ? "Choose a ROM" : "Running";
-        badge.style.color = activeEngine === "doom" ? "#4ade80" : "#a1a1aa";
+        badge.style.color = activeEngine === "doom" && !data.waitingForWad ? "#4ade80" : "#a1a1aa";
       }
       return;
     }

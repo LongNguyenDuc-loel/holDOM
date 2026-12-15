@@ -426,6 +426,11 @@ async function bootChocolateDoom(wadName, wadBytes) {
   if (doomBooting) return;
   doomBooting = true;
 
+  const wadDropZone = document.getElementById("wadDropZone");
+  const doomPlayerWrap = document.getElementById("doomPlayerWrap");
+  if (wadDropZone) wadDropZone.style.display = "none";
+  if (doomPlayerWrap) doomPlayerWrap.style.display = "flex";
+
   const wadNameEl = document.getElementById("wadName");
   wadNameEl.textContent = `Booting ${wadName}...`;
 
@@ -498,7 +503,7 @@ async function bootChocolateDoom(wadName, wadBytes) {
     wadNameEl.textContent = wadName;
     syncBoundKeysToHost();
     doomCanvas.focus();
-    sendToParent({ type: "ready", width: DOOM_SAMPLE_W, height: DOOM_SAMPLE_H });
+    sendToParent({ type: "ready", width: DOOM_SAMPLE_W, height: DOOM_SAMPLE_H, booted: true });
 
     if (doomTimer !== null) clearInterval(doomTimer);
     doomTimer = setInterval(sendDoomFrame, 33);

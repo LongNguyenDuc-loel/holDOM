@@ -1,8 +1,10 @@
 # Unused / copyrighted local test assets
 doom.wasm
+doom1.wad
 badapple.mp3
 frames.dat
 icons/badapple*.png
+store-assets/
 
 # Build artifacts & dependencies
 holdom-store.zip
