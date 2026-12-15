@@ -1440,7 +1440,7 @@
       let imgRestore = null;
       let hiddenImgs = null;
 
-      if (el.tagName === "IMG") {
+      if (el.tagName === "IMG" && !preserveContent) {
         // Lock dimensions before swapping src so auto-sized images don't collapse to 1x1
         imgRestore = {
           hasSrc: el.hasAttribute("src"),
@@ -1456,7 +1456,7 @@
         el.style.setProperty("height", `${rect.height}px`, "important");
         if (imgRestore.hasSrcset) el.removeAttribute("srcset");
         el.setAttribute("src", TRANSPARENT_GIF);
-      } else if (!isSvg) {
+      } else if (!isSvg && !preserveContent) {
         // If this container wraps <img> children, hide them so the container's background-color is visible
         const childImgs = el.querySelectorAll("img");
         if (childImgs.length > 0) {

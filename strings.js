@@ -83,7 +83,7 @@ const COPY = {
     hdModeTitle: "HD",
     hdModeSub: "Dont squeeze all in 1 pixel please? :b?",
 
-    preserveContentTitle: "Keep original text",
+    preserveContentTitle: "Keep original content",
     preserveGapsTitle: "Keep pixel gaps",
     maintainAspectTitle: "Preserve aspect",
   },
