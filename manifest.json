@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "holDOM",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "Every website is a screen. Play Freedoom, GB/GBC/GBA/NES ROMs, and local videos on any webpage's DOM.",
   "permissions": [
     "activeTab",
