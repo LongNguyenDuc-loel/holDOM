@@ -1245,10 +1245,11 @@
       display: "flex",
       flexDirection: "column",
       gap: "8px",
-      minWidth: "min(348px, calc(100vw - 32px))",
+      width: "min(372px, calc(100vw - 32px))",
       maxWidth: "calc(100vw - 32px)",
       maxHeight: "calc(100vh - 32px)",
       overflowY: "auto",
+      boxSizing: "border-box",
     });
     savedHudPos = null;
 
