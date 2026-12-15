@@ -206,6 +206,16 @@
       [data-doom-everywhere-ui] svg [data-fill="current"] {
         fill: currentColor !important;
       }
+      [data-holdom-contrast="light"],
+      [data-holdom-contrast="light"] *:not([data-doom-everywhere-ui]):not([data-doom-everywhere-ui] *) {
+        color: #f4f4f5 !important;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85) !important;
+      }
+      [data-holdom-contrast="dark"],
+      [data-holdom-contrast="dark"] *:not([data-doom-everywhere-ui]):not([data-doom-everywhere-ui] *) {
+        color: #09090b !important;
+        text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8) !important;
+      }
     `;
     (document.head || document.documentElement).appendChild(styleEl);
   }
@@ -437,7 +447,7 @@
     const prev = pickerUndoStack.pop();
     applyPickerSnapshot(prev);
     const engineTitle =
-      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+      activeEngine === "video" ? "MEDIA PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
     updatePickerBanner(`${engineTitle} — Undid (${customSelectedEls.size} selected)`);
   }
 
@@ -451,7 +461,7 @@
     const next = pickerRedoStack.pop();
     applyPickerSnapshot(next);
     const engineTitle =
-      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+      activeEngine === "video" ? "MEDIA PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
     updatePickerBanner(`${engineTitle} — Redid (${customSelectedEls.size} selected)`);
   }
 
@@ -571,7 +581,7 @@
         clearPickerHighlights();
         refreshModeButtons();
         const engineTitle =
-          activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+          activeEngine === "video" ? "MEDIA PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
         updatePickerBanner(
           `${engineTitle} — ${pickerMode === "box" ? "Drag a box to select (Alt+drag to remove)" : pickerMode === "single" ? "Single tool" : "Group tool"} (${customSelectedEls.size} selected)`
         );
@@ -585,7 +595,7 @@
     textSpan.setAttribute("aria-live", "polite");
     const H = globalThis.HolDOMStrings?.COPY?.hud;
     const engineTitle =
-      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+      activeEngine === "video" ? "MEDIA PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
     textSpan.textContent = `${engineTitle} — ${H?.pickerIdle || "Click to select elements, then press Play (ESC to cancel)"}`;
 
     const mkHistBtn = (id, label, title, onClick) => {
@@ -750,7 +760,7 @@
     clearPickerHighlights();
     const H = globalThis.HolDOMStrings?.COPY?.hud;
     const engineTitle =
-      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+      activeEngine === "video" ? "MEDIA PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
 
     if (pickerMode === "box") return;
 
@@ -889,7 +899,7 @@
     stagedLabel = "";
     updatePickerActionBtns();
     const engineTitle =
-      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+      activeEngine === "video" ? "MEDIA PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
     updatePickerBanner(`${engineTitle} — ${removing ? "Removed" : "Added"} ${hits.length} (${customSelectedEls.size} selected)`);
   }
 
@@ -911,7 +921,7 @@
     if (!target || target === document.body || target === document.documentElement) return;
 
     const engineTitle =
-      activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+      activeEngine === "video" ? "MEDIA PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
 
     if (pickerMode === "single" || e.altKey) {
       pushPickerUndo();
@@ -1009,7 +1019,7 @@
     createPickerBanner();
     if (customSelectedEls.size > 0) {
       const engineTitle =
-        activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+        activeEngine === "video" ? "MEDIA PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
       updatePickerBanner(`${engineTitle} — ${customSelectedEls.size} active (click to add/remove, Clear, or Play)`);
     }
 
@@ -1154,6 +1164,7 @@
             ov.container.style.removeProperty("isolation");
           }
         }
+        ov.container.removeAttribute("data-holdom-contrast");
       }
     }
     subGridOverlays = [];
@@ -1397,6 +1408,7 @@
           const cellH = rect.height / subRows;
           const frag = document.createDocumentFragment();
 
+          const pixelStart = pixels.length;
           for (let r = 0; r < subRows; r++) {
             const py0 = rect.top + r * cellH;
             const py1 = py0 + cellH;
@@ -1434,7 +1446,10 @@
 
           overlay.appendChild(frag);
           el.appendChild(overlay);
-          subGridOverlays[subGridOverlays.length - 1].overlay = overlay;
+          const ovRec = subGridOverlays[subGridOverlays.length - 1];
+          ovRec.overlay = overlay;
+          ovRec.pixelStart = pixelStart;
+          ovRec.pixelEnd = pixels.length;
           continue;
         }
       }
@@ -1533,6 +1548,55 @@
       stopDoom();
     }
     return false;
+  }
+
+  let lastContrastTime = 0;
+  function updateAdaptiveTextContrast(rgba, srcWidth) {
+    if (!preserveContent || subGridOverlays.length === 0) return;
+    if (displayOpacity < 40) {
+      for (const ov of subGridOverlays) {
+        if (ov.container && ov.contrastMode) {
+          ov.container.removeAttribute("data-holdom-contrast");
+          ov.contrastMode = null;
+        }
+      }
+      return;
+    }
+    const now = performance.now();
+    if (now - lastContrastTime < 250) return;
+    lastContrastTime = now;
+
+    for (const ov of subGridOverlays) {
+      if (!ov.container || ov.pixelStart === undefined || ov.pixelEnd <= ov.pixelStart) continue;
+      const start = ov.pixelStart;
+      const end = Math.min(ov.pixelEnd, pixels.length);
+      const step = Math.max(1, Math.floor((end - start) / 24));
+      let lumSum = 0;
+      let count = 0;
+      for (let i = start; i < end; i += step) {
+        const p = pixels[i];
+        if (p.letterbox) {
+          lumSum += 10;
+          count++;
+        } else {
+          const sx = (p.x0 + p.x1) >> 1;
+          const sy = (p.y0 + p.y1) >> 1;
+          const idx = (sy * srcWidth + sx) * 4;
+          lumSum += 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
+          count++;
+        }
+      }
+      if (!count) continue;
+      const avgLum = lumSum / count;
+      // Hysteresis (110..135) prevents rapid flipping on mid-tone frames
+      let nextMode = ov.contrastMode || (avgLum < 125 ? "light" : "dark");
+      if (avgLum < 110) nextMode = "light";
+      else if (avgLum > 135) nextMode = "dark";
+      if (nextMode !== ov.contrastMode) {
+        ov.contrastMode = nextMode;
+        ov.container.setAttribute("data-holdom-contrast", nextMode);
+      }
+    }
   }
 
   function renderFrameToPixels(rgba, srcWidth) {
@@ -1671,6 +1735,7 @@
       if (p.isSvg) p.el.style.setProperty("fill", cssColor, "important");
       else p.el.style.setProperty("background-color", cssColor, "important");
     }
+    updateAdaptiveTextContrast(rgba, srcWidth);
   }
 
   function setRunnerPanel(panel) {
