@@ -10,7 +10,7 @@
     display: [
       ["hdMode", S?.display.hdModeTitle || "HD subdivision", S?.display.hdModeSub || "Split each element into smaller pixels."],
       ["preserveContent", S?.display.preserveContentTitle || "Preserve original content"],
-      ["adaptiveContrast", S?.display.adaptiveContrastTitle || "Adaptive text contrast"],
+      ["adaptiveContrast", S?.display.adaptiveContrastTitle || "Adaptive text contrast", S?.display.adaptiveContrastSub || "May cause brief FPS dips on flashing videos."],
       ["preserveGaps", S?.display.preserveGapsTitle || "Preserve pixel gaps"],
       ["maintainAspect", S?.display.maintainAspectTitle || "Maintain aspect ratio"],
     ],
@@ -23,6 +23,8 @@
     .holdom-ui { --holdom-accent:#ffc05a; --holdom-bg:#141416; --holdom-surface:#1e1e22; --holdom-border:#303036; --holdom-text:#f6f3eb; --holdom-muted:#aaa8b2; color-scheme:dark; }
     .holdom-ui .holdom-settings { display:flex; flex-direction:column; gap:4px; font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--holdom-text); }
     .holdom-ui .holdom-setting { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 0; }
+    .holdom-ui .holdom-setting:has(button:disabled) { opacity:.45; }
+    .holdom-ui .holdom-setting button:disabled { cursor:not-allowed; }
     .holdom-ui .holdom-setting-title { display:block; font-size:12px; font-weight:650; }
     .holdom-ui .holdom-setting-sub { display:block; font-size:10px; color:var(--holdom-muted); margin-top:3px; }
     .holdom-ui .holdom-switch { position:relative; flex:0 0 34px; width:34px; height:20px; padding:0; border:0; border-radius:20px; background:#39353f; cursor:pointer; }
@@ -33,7 +35,9 @@
     .holdom-ui .holdom-density:has(input:disabled) { opacity:.45; }
     .holdom-ui .holdom-density-top, .holdom-ui .holdom-density-ends { display:flex; justify-content:space-between; margin-bottom:6px; font-size:11px; }
     .holdom-ui .holdom-density-top output { color:var(--holdom-accent); font-weight:750; }
-    .holdom-ui input[type="range"] { width:100%; accent-color:var(--holdom-accent); cursor:pointer; }
+    .holdom-ui input[type="range"] { -webkit-appearance:none !important; appearance:none !important; width:100% !important; height:18px !important; background:transparent !important; cursor:pointer !important; margin:0 !important; padding:0 !important; border:none !important; }
+    .holdom-ui input[type="range"]::-webkit-slider-runnable-track { height:4px !important; border-radius:999px !important; background:#3a3a44 !important; border:none !important; }
+    .holdom-ui input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none !important; appearance:none !important; width:14px !important; height:14px !important; border-radius:50% !important; background:var(--holdom-accent) !important; border:2px solid #141416 !important; margin-top:-5px !important; box-shadow:0 1px 4px rgba(0,0,0,0.5) !important; }
     .holdom-ui .holdom-density-ends { font-size:9px; margin-top:4px; color:var(--holdom-muted); }
     .holdom-ui .holdom-palette { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:4px; background:#0d0d10; border:1px solid #ffffff08; border-radius:11px; margin-bottom:7px; }
     .holdom-ui .holdom-palette button { font:600 11px system-ui,sans-serif; padding:7px 4px; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--holdom-muted); cursor:pointer; }
@@ -122,8 +126,19 @@
         toggle.setAttribute("role", "switch");
         toggle.setAttribute("aria-label", label);
         toggle.dataset.setting = key;
-        toggle.addEventListener("click", () => onChange({ [key]: !getSettings()[key] }));
-        syncers.push(() => toggle.setAttribute("aria-checked", String(getSettings()[key])));
+        toggle.addEventListener("click", () => {
+          if (toggle.disabled) return;
+          onChange({ [key]: !getSettings()[key] });
+        });
+        syncers.push(() => {
+          const cur = getSettings();
+          if (key === "adaptiveContrast") {
+            toggle.disabled = !cur.preserveContent;
+            toggle.setAttribute("aria-checked", String(Boolean(cur.preserveContent && cur[key])));
+          } else {
+            toggle.setAttribute("aria-checked", String(cur[key]));
+          }
+        });
         row.append(text, toggle);
         container.append(row);
         if (key === "hdMode") {

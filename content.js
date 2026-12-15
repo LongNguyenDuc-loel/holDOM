@@ -110,7 +110,7 @@
   // Picker state
   let hoveredEl = null;
   let previewMatches = [];
-  let pickerMode = "group"; // "group" | "single" | "box"
+  let pickerMode = "single"; // "single" | "group" | "box"
   const customSelectedEls = new Set();
   let pickerUndoStack = [];
   let pickerRedoStack = [];
@@ -133,6 +133,7 @@
   let videoSliderEl = null;
   let videoTimeEl = null;
   let videoSeeking = false;
+  let isStaticImage = false;
   let videoMuted = false;
   let pixels = []; // { el, isSvg, x0, y0, x1, y1, origBg, origFill, origTransition, imgRestore, hiddenImgs }
   let pixelElSet = new Set();
@@ -219,12 +220,12 @@
         fill: currentColor !important;
       }
       [data-holdom-contrast="light"],
-      [data-holdom-contrast="light"] *:not([data-doom-everywhere-ui]):not([data-doom-everywhere-ui] *) {
+      [data-holdom-contrast="light"] :is(a, p, span, h1, h2, h3, h4, h5, h6, li, td, th, label, strong, em, small, code) {
         color: #f4f4f5 !important;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85) !important;
       }
       [data-holdom-contrast="dark"],
-      [data-holdom-contrast="dark"] *:not([data-doom-everywhere-ui]):not([data-doom-everywhere-ui] *) {
+      [data-holdom-contrast="dark"] :is(a, p, span, h1, h2, h3, h4, h5, h6, li, td, th, label, strong, em, small, code) {
         color: #09090b !important;
         text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8) !important;
       }
@@ -558,8 +559,8 @@
 
     const modeBtns = {};
     const modes = [
-      { id: "group", label: "Group", title: "Click to add/remove a whole same-class group" },
       { id: "single", label: "Single", title: "Click to add/remove 1 individual element" },
+      { id: "group", label: "Group", title: "Click to add/remove a whole same-class group" },
       { id: "box", label: "Box", title: "Drag a rectangle to select elements inside (Alt+drag to remove)" },
     ];
     const refreshModeButtons = () => {
@@ -1319,6 +1320,7 @@
           gap: preserveGaps ? "1px" : "0px",
           borderRadius: "4px",
           overflow: "hidden",
+          contain: "strict",
           opacity: String(Math.max(0.15, Math.min(1, displayOpacity / 100))),
           pointerEvents: "none",
           zIndex: "2147483640",
@@ -1411,6 +1413,7 @@
             gridTemplateRows: `repeat(${subRows}, 1fr)`,
             gap: preserveGaps ? "1px" : "0px",
             background: "#09090b",
+            contain: "strict",
             opacity: String(Math.max(0.15, Math.min(1, displayOpacity / 100))),
             pointerEvents: "none",
             zIndex: preserveContent ? "-1" : "2147483640",
@@ -1573,7 +1576,7 @@
       return;
     }
     const now = performance.now();
-    if (now - lastContrastTime < 250) return;
+    if (now - lastContrastTime < 800) return;
     lastContrastTime = now;
 
     for (const ov of subGridOverlays) {
@@ -1598,10 +1601,10 @@
       }
       if (!count) continue;
       const avgLum = lumSum / count;
-      // Hysteresis (110..135) prevents rapid flipping on mid-tone frames
+      // Wide hysteresis (95..155) avoids rapid flipping on flashing frames
       let nextMode = ov.contrastMode || (avgLum < 125 ? "light" : "dark");
-      if (avgLum < 110) nextMode = "light";
-      else if (avgLum > 135) nextMode = "dark";
+      if (avgLum < 95) nextMode = "light";
+      else if (avgLum > 155) nextMode = "dark";
       if (nextMode !== ov.contrastMode) {
         ov.contrastMode = nextMode;
         ov.container.setAttribute("data-holdom-contrast", nextMode);
@@ -1675,6 +1678,8 @@
                   )
                 ];
 
+          if (cssColor === p.lastColor) continue;
+          p.lastColor = cssColor;
           if (p.isSvg) p.el.style.setProperty("fill", cssColor, "important");
           else p.el.style.setProperty("background-color", cssColor, "important");
         }
@@ -1701,6 +1706,8 @@
           }
         }
 
+        if (cssColor === p.lastColor) continue;
+        p.lastColor = cssColor;
         if (p.isSvg) p.el.style.setProperty("fill", cssColor, "important");
         else p.el.style.setProperty("background-color", cssColor, "important");
       }
@@ -1742,6 +1749,8 @@
         }
       }
 
+      if (cssColor === p.lastColor) continue;
+      p.lastColor = cssColor;
       if (p.isSvg) p.el.style.setProperty("fill", cssColor, "important");
       else p.el.style.setProperty("background-color", cssColor, "important");
     }
@@ -2073,7 +2082,85 @@
       modeSwitchBtn.style.borderColor = switcherOpen ? "#34343e" : "transparent";
       modeSwitchBtn.style.color = switcherOpen ? "#ffc05a" : "#e4e4e7";
     });
+    const loadHeaderBtn = document.createElement("button");
+    loadHeaderBtn.type = "button";
+    const loadShortText = isVideo ? "Load media" : isRetro ? "Load ROM" : "Load WAD";
+    loadHeaderBtn.title = isVideo ? "Load video or image" : isRetro ? "Load ROM (.gb/.gbc/.gba/.nes)" : "Load .WAD file";
+    loadHeaderBtn.setAttribute("aria-label", loadHeaderBtn.title);
+    const loadIconSpan = document.createElement("span");
+    loadIconSpan.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+    Object.assign(loadIconSpan.style, {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: "0",
+    });
+    const loadLabelSpan = document.createElement("span");
+    loadLabelSpan.textContent = loadShortText;
+    Object.assign(loadLabelSpan.style, {
+      maxWidth: "0px",
+      opacity: "0",
+      marginLeft: "0px",
+      overflow: "hidden",
+      whiteSpace: "nowrap",
+      fontSize: "11px",
+      fontWeight: "600",
+      transition: "max-width 180ms ease, opacity 140ms ease, margin-left 180ms ease",
+    });
+    loadHeaderBtn.append(loadIconSpan, loadLabelSpan);
+    Object.assign(loadHeaderBtn.style, {
+      minWidth: "24px",
+      height: "24px",
+      background: "transparent",
+      border: "1px solid transparent",
+      borderRadius: "6px",
+      color: "#a1a1aa",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      cursor: "pointer",
+      padding: "0 5px",
+      transition: "background 0.15s, color 0.15s",
+    });
+    let loadHovered = false;
+    const showLoadLabel = () => {
+      loadHeaderBtn.style.background = "#232329";
+      loadHeaderBtn.style.color = "#ffc05a";
+      loadLabelSpan.style.maxWidth = "84px";
+      loadLabelSpan.style.opacity = "1";
+      loadLabelSpan.style.marginLeft = "4px";
+    };
+    const hideLoadLabel = () => {
+      loadHeaderBtn.style.background = "transparent";
+      loadHeaderBtn.style.color = "#a1a1aa";
+      loadLabelSpan.style.maxWidth = "0px";
+      loadLabelSpan.style.opacity = "0";
+      loadLabelSpan.style.marginLeft = "0px";
+    };
+    loadHeaderBtn.addEventListener("mouseenter", () => { loadHovered = true; showLoadLabel(); });
+    loadHeaderBtn.addEventListener("mouseleave", () => { loadHovered = false; hideLoadLabel(); });
+    loadHeaderBtn.addEventListener("focus", showLoadLabel);
+    loadHeaderBtn.addEventListener("blur", () => { if (!loadHovered) hideLoadLabel(); });
+    loadHeaderBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = isVideo ? "video/*,image/*" : isRetro ? ".gb,.gbc,.gba,.nes" : ".wad,.iwad";
+      input.addEventListener("change", async () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const buf = await file.arrayBuffer();
+        postToRunner(
+          { type: "openFile", name: file.name, mime: file.type || "", lastModified: file.lastModified || Date.now(), buffer: buf },
+          [buf]
+        );
+      });
+      input.click();
+    });
+
     headerLeft.appendChild(modeSwitchBtn);
+    headerLeft.appendChild(loadHeaderBtn);
 
     const headerRight = document.createElement("div");
     Object.assign(headerRight.style, {
@@ -2123,6 +2210,17 @@
       minBtn.style.color = hudMinimized ? "#ffc05a" : "#a1a1aa";
     });
 
+    const saveToast = document.createElement("span");
+    saveToast.id = "doom-hud-save-toast";
+    Object.assign(saveToast.style, {
+      fontSize: "10px",
+      fontWeight: "600",
+      color: "#ffc05a",
+      whiteSpace: "nowrap",
+      display: "none",
+    });
+
+    headerRight.appendChild(saveToast);
     headerRight.appendChild(statusBadge);
     headerRight.appendChild(minBtn);
     header.appendChild(headerLeft);
@@ -2692,6 +2790,7 @@
 
     if (data.type === "imageLoaded") {
       paused = false;
+      isStaticImage = !data.animated;
       const badge = hudEl?.querySelector("#doom-hud-status");
       if (badge) {
         badge.textContent = data.animated ? "GIF" : "Image";
@@ -2705,6 +2804,7 @@
 
     if (data.type === "videoLoaded") {
       paused = false;
+      isStaticImage = false;
       videoMuted = false;
       const badge = hudEl?.querySelector("#doom-hud-status");
       if (badge) {
@@ -2731,19 +2831,16 @@
     }
 
     if (data.type === "saveResult") {
-      const badge = hudEl?.querySelector("#doom-hud-status");
-      if (badge) {
-        const prevText = badge.textContent;
-        const prevColor = badge.style.color;
-        badge.textContent = data.message || (data.ok ? "Saved ✓" : "Save failed");
-        badge.style.color = data.ok ? "#ffc05a" : "#fbbf24";
-        clearTimeout(badge._saveFlashTimer);
-        badge._saveFlashTimer = setTimeout(() => {
-          if (badge.textContent === (data.message || (data.ok ? "Saved ✓" : "Save failed"))) {
-            badge.textContent = prevText;
-            badge.style.color = prevColor;
-          }
-        }, 1800);
+      const toast = hudEl?.querySelector("#doom-hud-save-toast");
+      if (toast) {
+        toast.textContent = data.message || (data.ok ? "Saved ✓" : "Save failed");
+        toast.style.color = data.ok ? "#4ade80" : "#ffc05a";
+        toast.style.display = "inline";
+        clearTimeout(toast._saveToastTimer);
+        toast._saveToastTimer = setTimeout(() => {
+          toast.style.display = "none";
+          toast.textContent = "";
+        }, 3000);
       }
       return;
     }
@@ -2827,27 +2924,29 @@
         }
       }
 
-      frameCount++;
-      const now = performance.now();
-      if (now - lastFpsTime >= 1000) {
-        const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
-        frameCount = 0;
-        lastFpsTime = now;
-        const badge = hudEl?.querySelector("#doom-hud-status");
-        if (badge && !paused) {
-          badge.textContent = `${fps} FPS`;
-          badge.style.color = fps < 12 ? "#ffc05a" : "#22c55e";
-        }
-        if (!paused && !document.hidden && hdMode && pixels.length > 400) {
-          if (fps < 12) {
-            lowFpsStreak++;
-            if (lowFpsStreak >= 2 && fpsWarningEl) {
-              fpsWarningEl.textContent = `⚠ Low FPS (${fps} fps) — lower HD Density in Settings (${pixels.length} cells)`;
-              fpsWarningEl.style.display = "block";
+      if (!isStaticImage) {
+        frameCount++;
+        const now = performance.now();
+        if (now - lastFpsTime >= 1000) {
+          const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
+          frameCount = 0;
+          lastFpsTime = now;
+          const badge = hudEl?.querySelector("#doom-hud-status");
+          if (badge && !paused) {
+            badge.textContent = `${fps} FPS`;
+            badge.style.color = fps < 12 ? "#ffc05a" : "#22c55e";
+          }
+          if (!paused && !document.hidden && hdMode && pixels.length > 400) {
+            if (fps < 12) {
+              lowFpsStreak++;
+              if (lowFpsStreak >= 2 && fpsWarningEl) {
+                fpsWarningEl.textContent = `⚠ Low FPS (${fps} fps) — lower HD Density in Settings (${pixels.length} cells)`;
+                fpsWarningEl.style.display = "block";
+              }
+            } else if (fps >= 15) {
+              lowFpsStreak = 0;
+              if (fpsWarningEl) fpsWarningEl.style.display = "none";
             }
-          } else if (fps >= 15) {
-            lowFpsStreak = 0;
-            if (fpsWarningEl) fpsWarningEl.style.display = "none";
           }
         }
       }
@@ -3094,6 +3193,7 @@
     removeHud();
     mode = "idle";
     paused = false;
+    isStaticImage = false;
     activeMatchLabel = "";
     activeSelector = null;
     detachedSince = 0;

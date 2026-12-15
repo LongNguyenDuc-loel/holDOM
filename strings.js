@@ -85,6 +85,7 @@ const COPY = {
 
     preserveContentTitle: "Keep original content",
     adaptiveContrastTitle: "Adaptive text contrast",
+    adaptiveContrastSub: "May cause brief FPS dips on flashing videos (e.g. Bad Apple).",
     preserveGapsTitle: "Keep pixel gaps",
     maintainAspectTitle: "Preserve aspect",
   },
@@ -180,7 +181,7 @@ const COPY = {
     loadWad: "Load .WAD",
     loadRom: "Load ROM",
 
-    changeVideo: "Change propaganda",
+    changeVideo: "Change media",
 
     keys: "Keys",
     reset: "Reset",

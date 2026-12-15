@@ -146,7 +146,18 @@ function renderSettingsUi() {
       : settings.colorMode === "grayscale"
       ? S.display.badgeGrayscale
       : S.display.badgeNative;
-  document.getElementById("previewTextOverlay").style.display = settings.preserveContent ? "block" : "none";
+  const overlayEl = document.getElementById("previewTextOverlay");
+  overlayEl.style.display = settings.preserveContent ? "block" : "none";
+  if (settings.preserveContent && settings.adaptiveContrast && settings.displayOpacity >= 40) {
+    const isLightBg = settings.colorMode === "grayscale" && settings.displayOpacity >= 70;
+    overlayEl.style.color = isLightBg ? "#09090b" : "#ffffff";
+    overlayEl.style.textShadow = isLightBg
+      ? "0 1px 2px rgba(255, 255, 255, 0.85)"
+      : "0 1px 3px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.8)";
+  } else {
+    overlayEl.style.color = "";
+    overlayEl.style.textShadow = "";
+  }
   drawDisplayPreview();
 }
 

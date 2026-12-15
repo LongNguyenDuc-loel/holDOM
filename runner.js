@@ -1321,6 +1321,16 @@ window.addEventListener("message", (event) => {
         openImportedFile(new File([data.buffer], data.name || "custom.wad", { lastModified: data.lastModified || Date.now() }));
       }
       break;
+    case "openFile":
+      if (data.buffer) {
+        openImportedFile(
+          new File([data.buffer], data.name || "file", {
+            type: data.mime || "",
+            lastModified: data.lastModified || Date.now(),
+          })
+        );
+      }
+      break;
     case "pause":
       paused = Boolean(data.paused);
       if (engine === "video" && videoEl) {

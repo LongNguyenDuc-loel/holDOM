@@ -5,13 +5,15 @@
   let savesDatabase;
   function open() {
     if (!database) database = new Promise((resolve, reject) => {
-      const request = indexedDB.open("holdom-file-history");
+      const timer = setTimeout(() => reject(new Error("Storage is busy — reload the tab or close old holDOM sessions.")), 3000);
+      const request = indexedDB.open("holdom-history-v2", 1);
       request.onupgradeneeded = () => {
         if (!request.result.objectStoreNames.contains("files")) {
           request.result.createObjectStore("files", { keyPath: "id" });
         }
       };
       request.onsuccess = () => {
+        clearTimeout(timer);
         const db = request.result;
         db.onversionchange = () => {
           db.close();
@@ -19,8 +21,8 @@
         };
         resolve(db);
       };
-      request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error("Close other holDOM windows and try again."));
+      request.onerror = () => { clearTimeout(timer); reject(request.error); };
+      request.onblocked = () => { clearTimeout(timer); reject(new Error("Close other holDOM windows and try again.")); };
     }).catch(error => { database = null; throw error; });
     return database;
   }
