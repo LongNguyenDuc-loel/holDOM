@@ -31,6 +31,7 @@
   let fpsWarningEl = null;
   let showPreview = false;
   let pendingCustomWad = null; // { name, buffer, lastModified }
+  let pendingPickWad = false;
   let pendingHistoryId = null;
   let retargeting = false;
   let retargetWasPaused = false;
@@ -519,6 +520,7 @@
       applySettings(await sessionDefaults(defaults));
     }
     activeEngine = engine === "video" ? "video" : engine === "retro" ? "retro" : "doom";
+    pendingPickWad = engine === "wad";
     ensureStyles();
     mode = "picking";
     createPickerBanner();
@@ -1337,6 +1339,8 @@
       ? "mode=retro"
       : pendingCustomWad
       ? "mode=doom&customWad=1"
+      : pendingPickWad
+      ? "mode=doom&pickWad=1"
       : "mode=doom";
     runnerIframe = document.createElement("iframe");
     runnerIframe.setAttribute("data-doom-everywhere-ui", "true");
@@ -1848,7 +1852,9 @@
     }
 
     if (data.type === "reloadWad" && data.buffer) {
+      pendingPickWad = false;
       pendingCustomWad = { name: data.name || "custom.wad", buffer: data.buffer, lastModified: data.lastModified };
+      setRunnerPanel(null);
       if (runnerIframe) {
         runnerIframe.src = chrome.runtime.getURL("runner.html?mode=doom&customWad=1&t=" + Date.now());
       }
@@ -2070,7 +2076,8 @@
 
     mode = "running";
     paused = false;
-    showPreview = false; // Webpage itself is the screen; click 1:1 to peek/configure
+    runnerPanel = pendingPickWad ? "player" : null;
+    showPreview = pendingPickWad;
     activeMatchLabel = label;
     frameCount = 0;
     lastFpsTime = performance.now();
@@ -2177,9 +2184,11 @@
     }
 
     const chosenEngine = engine === "video" ? "video" : engine === "retro" ? "retro" : "doom";
+    const wantsPickWad = engine === "wad";
     const defaults = await sessionDefaults(providedSettings);
     stopDoom();
     applySettings(defaults, false);
+    pendingPickWad = wantsPickWad;
     pendingHistoryId = typeof historyId === "string" ? historyId : null;
 
     if (chosenEngine === "video") {

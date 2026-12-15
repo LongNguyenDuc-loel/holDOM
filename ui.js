@@ -65,8 +65,8 @@
     }
     if (["rgb", "grayscale", "palette"].includes(value.colorMode)) result.colorMode = value.colorMode;
     result.hdDensity = Math.max(1, Math.min(5, Math.round(Number(value.hdDensity) || 2)));
-    if (["doom", "retro", "video"].includes(value.selectedMedia)) result.selectedMedia = value.selectedMedia;
-    if (["gb", "gbc", "gba", "nes"].includes(value.selectedSub)) result.selectedSub = value.selectedSub;
+    if (["doom", "wad", "retro", "video"].includes(value.selectedMedia)) result.selectedMedia = value.selectedMedia;
+    if (["gb", "gbc", "gba", "nes", "wad"].includes(value.selectedSub)) result.selectedSub = value.selectedSub;
     return result;
   }
   function mountSettings(container, sections, getSettings, onChange) {

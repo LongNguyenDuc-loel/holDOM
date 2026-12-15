@@ -345,6 +345,9 @@ async function initDoomApp() {
   const doomApp = document.getElementById("doomApp");
   const wadInput = document.getElementById("wadInput");
   const wadBtn = document.getElementById("wadBtn");
+  const wadDropZone = document.getElementById("wadDropZone");
+  const chooseWadBtn = document.getElementById("chooseWadBtn");
+  const doomPlayerWrap = document.getElementById("doomPlayerWrap");
   const keysBtn = document.getElementById("keysBtn");
   const keysPanel = document.getElementById("keysPanel");
   const resetKeysBtn = document.getElementById("resetKeysBtn");
@@ -401,6 +404,22 @@ async function initDoomApp() {
   window.addEventListener("keyup", handleIframeKey, true);
 
   wadBtn.addEventListener("click", () => wadInput.click());
+  chooseWadBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    wadInput.click();
+  });
+  wadDropZone?.addEventListener("click", () => wadInput.click());
+  wadDropZone?.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    wadDropZone.classList.add("dragover");
+  });
+  wadDropZone?.addEventListener("dragleave", () => wadDropZone.classList.remove("dragover"));
+  wadDropZone?.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    wadDropZone.classList.remove("dragover");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) await openImportedFile(file);
+  });
   wadInput.addEventListener("change", async () => {
     const file = wadInput.files && wadInput.files[0];
     if (!file) return;
@@ -409,6 +428,14 @@ async function initDoomApp() {
   });
 
   if (params.has("history")) return;
+
+  if (params.get("pickWad") === "1") {
+    if (wadDropZone) wadDropZone.style.display = "flex";
+    if (doomPlayerWrap) doomPlayerWrap.style.display = "none";
+    syncBoundKeysToHost();
+    sendToParent({ type: "ready", width: DOOM_SAMPLE_W, height: DOOM_SAMPLE_H, waitingForWad: true });
+    return;
+  }
 
   if (params.get("customWad") === "1") {
     document.getElementById("wadName").textContent = "Loading custom WAD...";

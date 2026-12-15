@@ -90,6 +90,8 @@ function renderMediaSelection() {
   const media = settings.selectedMedia;
   document.getElementById("mediaHint").textContent = media === "retro"
     ? S.play.hintRetro
+    : media === "wad"
+    ? S.play.hintWad
     : media === "video"
     ? S.play.hintVideo
     : S.play.hintDoom;
@@ -110,7 +112,7 @@ document.querySelectorAll(".media-card").forEach((card) => {
 
 document.querySelectorAll(".retro-tile").forEach((tile) => {
   tile.addEventListener("click", () => {
-    settings.selectedMedia = "retro";
+    settings.selectedMedia = tile.dataset.media || "retro";
     settings.selectedSub = tile.dataset.sub;
     renderMediaSelection();
     saveSettings();

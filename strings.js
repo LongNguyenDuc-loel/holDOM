@@ -28,6 +28,7 @@ const COPY = {
     videoSub: "Import Bad Apple. Acquire a billion views. Retire at 23. :]",
 
     hintDoom: "No setup. Go forth and make questionable decisions.",
+    hintWad: "Bring your own .WAD (doom1.wad, doom2.wad, or whatever eldritch mod).",
     hintRetro: "Maybe some P*kem*n? I'm not paying their lawyers. :n",
     hintVideo: "Your boss is behind you. This is not a drill.",
 
@@ -143,6 +144,9 @@ const COPY = {
   },
 
   runner: {
+    dropWadTitle: "WAD goes here",
+    dropWadSub: "Drop a .wad or .iwad file (e.g. doom1.wad, doom2.wad, freedoom2.wad)",
+    chooseWad: "Choose .WAD File",
     dropRomTitle: "ROM goes here",
 
     dropRomSub: "SHOCK: Scientists discover that you must put a ROM file here instead of a plane.",

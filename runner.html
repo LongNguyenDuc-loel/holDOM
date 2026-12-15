@@ -118,7 +118,7 @@
     .mini-btn:hover {
       background: #3f3f46;
     }
-    #dropZone, #retroDropZone {
+    #dropZone, #retroDropZone, #wadDropZone {
       flex: 1;
       border: 1.5px dashed #52525b;
       border-radius: 6px;
@@ -133,20 +133,20 @@
       text-align: center;
       transition: border-color 0.15s, background 0.15s;
     }
-    #dropZone.dragover, #retroDropZone.dragover {
+    #dropZone.dragover, #retroDropZone.dragover, #wadDropZone.dragover {
       border-color: #fafafa;
       background: #1f1f27;
     }
-    #dropZone .title, #retroDropZone .title {
+    #dropZone .title, #retroDropZone .title, #wadDropZone .title {
       font-size: 13px;
       font-weight: 700;
       color: #fafafa;
     }
-    #dropZone .sub, #retroDropZone .sub {
+    #dropZone .sub, #retroDropZone .sub, #wadDropZone .sub {
       font-size: 11px;
       color: #a1a1aa;
     }
-    #chooseBtn, #chooseRomBtn {
+    #chooseBtn, #chooseRomBtn, #chooseWadBtn {
       background: #fafafa;
       color: #09090b;
       border: none;
@@ -156,7 +156,7 @@
       font-weight: 700;
       cursor: pointer;
     }
-    #playerWrap, #retroPlayerWrap {
+    #playerWrap, #retroPlayerWrap, #doomPlayerWrap {
       display: none;
       flex: 1;
       flex-direction: column;
@@ -175,8 +175,8 @@
       display: none;
     }
     button:focus-visible, input:focus-visible { outline:2px solid #ffc05a; outline-offset:3px; }
-    #chooseBtn, #chooseRomBtn { background:#ffc05a; color:#251b0c; }
-    #dropZone.dragover, #retroDropZone.dragover { border-color:#ffc05a; background:#ffc05a0c; }
+    #chooseBtn, #chooseRomBtn, #chooseWadBtn { background:#ffc05a; color:#251b0c; }
+    #dropZone.dragover, #retroDropZone.dragover, #wadDropZone.dragover { border-color:#ffc05a; background:#ffc05a0c; }
     #keysBtn, #retroKeysBtn { display:none; }
     .key-bind-btn.listening { background:#ffc05a; border-color:#ffc05a; color:#251b0c; }
     #historyPanel { display:none; height:100%; overflow:auto; padding:4px; }
@@ -185,9 +185,9 @@
     body[data-panel="history"] #doomApp, body[data-panel="history"] #retroApp, body[data-panel="history"] #videoApp { display:none !important; }
     body[data-panel="controls"] #doomCanvas, body[data-panel="controls"] #retroCanvas,
     body[data-panel="controls"] #doomMeta, body[data-panel="controls"] #retroMeta,
-    body[data-panel="controls"] #retroDropZone { display:none !important; }
+    body[data-panel="controls"] #retroDropZone, body[data-panel="controls"] #wadDropZone { display:none !important; }
     body[data-panel="controls"] #keysPanel, body[data-panel="controls"] #retroKeysPanel { display:block; max-height:none; overflow:auto; }
-    body[data-panel="controls"] #retroPlayerWrap { display:flex; }
+    body[data-panel="controls"] #retroPlayerWrap, body[data-panel="controls"] #doomPlayerWrap { display:flex; }
     body[data-panel="player"] #keysPanel, body[data-panel="player"] #retroKeysPanel { display:none; }
   </style>
 </head>
@@ -196,20 +196,27 @@
   <section id="historyPanel" aria-label="Recent files"><div id="runnerHistory"></div></section>
   <div id="doomApp">
     <input id="wadInput" type="file" accept=".wad,.iwad" />
-    <canvas id="doomCanvas" width="320" height="200" tabindex="0"></canvas>
-    <div id="doomMeta">
-      <span id="wadName">Loading Freedoom...</span>
-      <div id="doomActions">
-        <button id="keysBtn" class="mini-btn" type="button" data-copy="runner.keys"></button>
-        <button id="wadBtn" class="mini-btn" type="button" data-copy="runner.loadWad"></button>
-      </div>
+    <div id="wadDropZone" style="display:none;">
+      <div class="title" data-copy="runner.dropWadTitle"></div>
+      <div class="sub" data-copy="runner.dropWadSub"></div>
+      <button id="chooseWadBtn" type="button" data-copy="runner.chooseWad"></button>
     </div>
-    <div id="keysPanel">
-      <div class="keys-header">
-        <span data-copy="runner.wadBindingsTitle"></span>
-        <button id="resetKeysBtn" class="mini-btn" type="button" data-copy="runner.reset"></button>
+    <div id="doomPlayerWrap" style="display:flex;">
+      <canvas id="doomCanvas" width="320" height="200" tabindex="0"></canvas>
+      <div id="doomMeta">
+        <span id="wadName">Loading Freedoom...</span>
+        <div id="doomActions">
+          <button id="keysBtn" class="mini-btn" type="button" data-copy="runner.keys"></button>
+          <button id="wadBtn" class="mini-btn" type="button" data-copy="runner.loadWad"></button>
+        </div>
       </div>
-      <div id="keysList"></div>
+      <div id="keysPanel">
+        <div class="keys-header">
+          <span data-copy="runner.wadBindingsTitle"></span>
+          <button id="resetKeysBtn" class="mini-btn" type="button" data-copy="runner.reset"></button>
+        </div>
+        <div id="keysList"></div>
+      </div>
     </div>
   </div>
 
