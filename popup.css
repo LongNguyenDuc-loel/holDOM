@@ -105,6 +105,8 @@ button:disabled { opacity: .5; cursor: default; }
 }
 
 .scope-note { color: var(--muted); font-size: 10px; line-height: 1.5; margin-bottom: 12px; }
+.reset-bar { width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 11px; font-weight: 600; padding: 8px 10px; cursor: pointer; margin-bottom: 8px; transition: border-color 0.15s, color 0.15s; }
+.reset-bar:hover { border-color: var(--accent); color: var(--accent); }
 .support-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; }
 .support-bio { font-size: 11px; color: var(--muted); line-height: 1.45; }
 .kofi-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; text-decoration: none; background: rgba(255, 192, 90, 0.12); border: 1px solid rgba(255, 192, 90, 0.45); border-radius: 9px; padding: 8px 10px; color: var(--accent); transition: background 0.15s, border-color 0.15s; }

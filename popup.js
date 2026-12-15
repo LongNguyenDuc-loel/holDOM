@@ -60,6 +60,15 @@ for (const btn of tabBtns) {
 }
 switchTab("play");
 document.getElementById("gearBtn").addEventListener("click", () => switchTab("settings"));
+document.getElementById("resetSettingsBtn")?.addEventListener("click", () => {
+  settings = HolDOMUI.normalize({
+    ...HolDOMUI.defaults,
+    selectedMedia: settings.selectedMedia,
+    selectedSub: settings.selectedSub,
+  });
+  saveSettings();
+  renderSettingsUi();
+});
 
 function showError(msg) {
   errorBox.textContent = msg;

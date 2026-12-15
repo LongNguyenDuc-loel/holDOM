@@ -100,6 +100,7 @@ const COPY = {
     muteInactiveSub: "Four copies of Bad Apple is not surround sound.",
 
     stopButton: "Stop & Restore Page",
+    resetDefaults: "Reset to defaults",
 
     supportSection: "Creator & Support",
     supportBio: "Made by Loel — games, music, art, and questionable browser extensions.",
@@ -121,6 +122,7 @@ const COPY = {
 
   hud: {
     thisTabOnly: "Only for this tab",
+    resetToMenu: "Reset to menu",
     switchMediaTitle: "Switch media without reopening the popup",
     minimizeTitle: "Minimize HUD",
     expandTitle: "Expand HUD",

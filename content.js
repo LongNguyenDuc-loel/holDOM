@@ -2227,14 +2227,51 @@
     const settingsBox = document.createElement("div");
     settingsBox.style.display = "none";
     settingsBox.setAttribute("aria-label", "Settings for this tab only");
+    const scopeRow = document.createElement("div");
+    Object.assign(scopeRow.style, {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "8px",
+    });
     const scopeNote = document.createElement("div");
     scopeNote.className = "holdom-section";
     scopeNote.textContent = H?.thisTabOnly || "This tab only";
-    settingsBox.append(scopeNote);
+    const hudResetBtn = document.createElement("button");
+    hudResetBtn.type = "button";
+    hudResetBtn.textContent = H?.resetToMenu || "Reset to menu";
+    Object.assign(hudResetBtn.style, {
+      background: "transparent",
+      border: "1px solid #3f3f46",
+      borderRadius: "6px",
+      color: "#a1a1aa",
+      fontSize: "10px",
+      fontWeight: "600",
+      padding: "3px 8px",
+      cursor: "pointer",
+    });
+    hudResetBtn.addEventListener("mouseenter", () => {
+      hudResetBtn.style.borderColor = "#ffc05a";
+      hudResetBtn.style.color = "#ffc05a";
+    });
+    hudResetBtn.addEventListener("mouseleave", () => {
+      hudResetBtn.style.borderColor = "#3f3f46";
+      hudResetBtn.style.color = "#a1a1aa";
+    });
+    hudResetBtn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      lowFpsStreak = 0;
+      if (fpsWarningEl) fpsWarningEl.style.display = "none";
+      const menuDefaults = await sessionDefaults();
+      applySettings(menuDefaults, false);
+    });
+    scopeRow.append(scopeNote, hudResetBtn);
+    settingsBox.append(scopeRow);
     syncHudSettings = HolDOMUI.mountSettings(settingsBox, ["display", "session"], currentSettings, patch => {
       lowFpsStreak = 0;
       if (fpsWarningEl) fpsWarningEl.style.display = "none";
-      applySettings(patch);
+      applySettings(patch, false);
     });
 
     // Low-FPS warning banner (hidden until FPS drops sharply under HD)
