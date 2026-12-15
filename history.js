@@ -4,9 +4,15 @@
   let database;
   function open() {
     if (!database) database = new Promise((resolve, reject) => {
-      const request = indexedDB.open("holdom-file-history", 1);
+      const request = indexedDB.open("holdom-file-history", 2);
       request.onupgradeneeded = () => {
-        request.result.createObjectStore("files", { keyPath: "id" });
+        const db = request.result;
+        if (!db.objectStoreNames.contains("files")) {
+          db.createObjectStore("files", { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains("saves")) {
+          db.createObjectStore("saves", { keyPath: "key" });
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -14,14 +20,14 @@
     }).catch(error => { database = null; throw error; });
     return database;
   }
-  async function transact(mode, action) {
+  async function transact(mode, action, storeName = "files") {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction("files", mode);
+      const tx = db.transaction(storeName, mode);
       let result;
       tx.oncomplete = () => resolve(result);
-      tx.onerror = tx.onabort = () => reject(tx.error || new Error("Could not access file history."));
-      action(tx.objectStore("files"), value => { result = value; });
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error("Could not access local storage."));
+      action(tx.objectStore(storeName), value => { result = value; });
     });
   }
   const newestFirst = (a, b) => b.lastUsed - a.lastUsed || b.id.localeCompare(a.id);
@@ -63,6 +69,18 @@
   }
   async function remove(id) {
     return transact("readwrite", store => store.delete(id));
+  }
+  async function saveData(key, data) {
+    return transact("readwrite", (store, done) => {
+      store.put({ key, updatedAt: Date.now(), data });
+      done(true);
+    }, "saves");
+  }
+  async function loadData(key) {
+    return transact("readonly", (store, done) => {
+      const request = store.get(key);
+      request.onsuccess = () => done(request.result ? request.result.data : null);
+    }, "saves");
   }
   async function render(container, onPlay) {
     container.replaceChildren();
@@ -120,5 +138,5 @@
       status.textContent = `${S?.unavailablePrefix || "History is unavailable: "}${error.message}`;
     }
   }
-  globalThis.HolDOMHistory = { LIMIT, list, remember, get, remove, render };
+  globalThis.HolDOMHistory = { LIMIT, list, remember, get, remove, render, saveData, loadData };
 })();

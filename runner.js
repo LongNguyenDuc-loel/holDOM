@@ -21,6 +21,166 @@ const NES_HEIGHT = 240;
 
 const GBA_WIDTH = 240;
 const GBA_HEIGHT = 160;
+const GBA_SAVE_SIZE = 0x20000;
+
+let activeDoomModule = null;
+let currentWadKey = "";
+let lastDoomSaveSig = "";
+let currentRomKey = "";
+let autoSaveTimer = null;
+
+function flashBtn(btn, msg, ms = 1400) {
+  if (!btn) return;
+  const orig = btn.dataset.origLabel || btn.textContent;
+  btn.dataset.origLabel = orig;
+  btn.textContent = msg;
+  clearTimeout(btn._flashTimer);
+  btn._flashTimer = setTimeout(() => {
+    btn.textContent = orig;
+  }, ms);
+}
+
+function readDoomSaveFiles(doomMod) {
+  if (!doomMod || !doomMod.FS) return null;
+  try {
+    const names = doomMod.FS.readdir("/savegames").filter((n) => n.toLowerCase().endsWith(".dsg"));
+    if (!names.length) return null;
+    const files = {};
+    let sig = "";
+    for (const n of names.sort()) {
+      const data = doomMod.FS.readFile(`/savegames/${n}`);
+      files[n] = new Uint8Array(data);
+      const stat = doomMod.FS.stat(`/savegames/${n}`);
+      sig += `${n}:${data.byteLength}:${stat.mtime?.getTime?.() || 0};`;
+    }
+    return { files, sig };
+  } catch {
+    return null;
+  }
+}
+
+async function flushBatterySave(force = false) {
+  try {
+    if (engine === "doom" && activeDoomModule && currentWadKey) {
+      const snap = readDoomSaveFiles(activeDoomModule);
+      if (snap && (force || snap.sig !== lastDoomSaveSig)) {
+        lastDoomSaveSig = snap.sig;
+        await HolDOMHistory.saveData(`sram:${currentWadKey}`, snap.files);
+        return true;
+      }
+      return false;
+    }
+    if (engine === "retro" && currentRomKey) {
+      if (retroSystem === "gb" && gbModule && gbEmuPtr) {
+        if (force || gbModule._emulator_was_ext_ram_updated(gbEmuPtr)) {
+          const fd = gbModule._ext_ram_file_data_new();
+          try {
+            gbModule._emulator_write_ext_ram(gbEmuPtr, fd);
+            const ptr = gbModule._get_file_data_ptr(fd);
+            const size = gbModule._get_file_data_size(fd);
+            if (size > 0) {
+              const copy = new Uint8Array(size);
+              copy.set(new Uint8Array(gbModule.HEAPU8.buffer, ptr, size));
+              await HolDOMHistory.saveData(`sram:${currentRomKey}`, copy);
+              return true;
+            }
+          } finally {
+            gbModule._file_data_delete(fd);
+          }
+        }
+      } else if (retroSystem === "gba" && window.Module && window.Module._getBuffer) {
+        const dirty = typeof window.Module._updateSaveBufState === "function" ? window.Module._updateSaveBufState() : 0;
+        if (force || dirty === 1) {
+          const savePtr = window.Module._getBuffer(0);
+          const copy = new Uint8Array(GBA_SAVE_SIZE);
+          copy.set(window.Module.HEAPU8.subarray(savePtr, savePtr + GBA_SAVE_SIZE));
+          await HolDOMHistory.saveData(`sram:${currentRomKey}`, copy);
+          return true;
+        }
+      }
+    }
+  } catch {}
+  return false;
+}
+
+function startAutoSaveLoop() {
+  stopAutoSaveLoop();
+  autoSaveTimer = setInterval(() => {
+    if (running && !paused) flushBatterySave(false);
+  }, 2500);
+}
+
+function stopAutoSaveLoop() {
+  if (autoSaveTimer !== null) {
+    clearInterval(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+}
+
+async function quickSaveState(btn) {
+  const R = globalThis.HolDOMStrings?.COPY?.runner;
+  if (!running || !currentRomKey) return;
+  try {
+    if (retroSystem === "gb" && gbModule && gbEmuPtr) {
+      const fd = gbModule._state_file_data_new();
+      try {
+        gbModule._emulator_write_state(gbEmuPtr, fd);
+        const ptr = gbModule._get_file_data_ptr(fd);
+        const size = gbModule._get_file_data_size(fd);
+        const copy = new Uint8Array(size);
+        copy.set(new Uint8Array(gbModule.HEAPU8.buffer, ptr, size));
+        await HolDOMHistory.saveData(`state:${currentRomKey}`, copy);
+      } finally {
+        gbModule._file_data_delete(fd);
+      }
+      await flushBatterySave(true);
+      flashBtn(btn, R?.savedToast || "Saved ✓");
+    } else if (retroSystem === "nes" && nesEmu) {
+      await HolDOMHistory.saveData(`state:${currentRomKey}`, nesEmu.toJSON());
+      flashBtn(btn, R?.savedToast || "Saved ✓");
+    } else if (retroSystem === "gba") {
+      await flushBatterySave(true);
+      flashBtn(btn, R?.savedToast || "Saved ✓");
+    }
+  } catch {
+    flashBtn(btn, "Save failed");
+  }
+}
+
+async function quickLoadState(btn) {
+  const R = globalThis.HolDOMStrings?.COPY?.runner;
+  if (!running || !currentRomKey) return;
+  try {
+    const saved = await HolDOMHistory.loadData(`state:${currentRomKey}`);
+    if (!saved) {
+      flashBtn(btn, R?.noSaveToast || "No save yet");
+      return;
+    }
+    if (retroSystem === "gb" && gbModule && gbEmuPtr && saved instanceof Uint8Array) {
+      const fd = gbModule._state_file_data_new();
+      try {
+        const ptr = gbModule._get_file_data_ptr(fd);
+        const size = gbModule._get_file_data_size(fd);
+        if (saved.byteLength <= size) {
+          new Uint8Array(gbModule.HEAPU8.buffer, ptr, saved.byteLength).set(saved);
+          gbModule._emulator_read_state(gbEmuPtr, fd);
+          gbLastSec = 0;
+          flashBtn(btn, R?.loadedToast || "Loaded ✓");
+        }
+      } finally {
+        gbModule._file_data_delete(fd);
+      }
+    } else if (retroSystem === "nes" && nesEmu) {
+      nesEmu.fromJSON(saved);
+      flashBtn(btn, R?.loadedToast || "Loaded ✓");
+    }
+  } catch {
+    flashBtn(btn, "Load failed");
+  }
+}
+
+window.addEventListener("pagehide", () => { flushBatterySave(false); });
+window.addEventListener("beforeunload", () => { flushBatterySave(false); });
 
 const DEFAULT_MAIN_CONFIG = [
   "fullscreen 0",
@@ -283,6 +443,9 @@ async function bootChocolateDoom(wadName, wadBytes) {
     const createDoomModule = mod.default;
 
     const runtimeWadPath = `/iwads/${wadName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+    currentWadKey = `doom:${wadName.toLowerCase()}:${wadBytes.byteLength}`;
+    lastDoomSaveSig = "";
+    const savedDoomFiles = await HolDOMHistory.loadData(`sram:${currentWadKey}`).catch(() => null);
 
     const doomModule = await createDoomModule({
       canvas: doomCanvas,
@@ -297,11 +460,19 @@ async function bootChocolateDoom(wadName, wadBytes) {
           rt.FS.writeFile("/config/default.cfg", `${DEFAULT_MAIN_CONFIG}\n`);
           rt.FS.writeFile("/config/chocolate-doom.cfg", `${DEFAULT_EXTRA_CONFIG}\n`);
           rt.FS.writeFile(runtimeWadPath, wadBytes);
+          if (savedDoomFiles && typeof savedDoomFiles === "object") {
+            for (const [fname, bytes] of Object.entries(savedDoomFiles)) {
+              if (bytes instanceof Uint8Array) {
+                try { rt.FS.writeFile(`/savegames/${fname}`, bytes); } catch {}
+              }
+            }
+          }
         },
       ],
       print: () => {},
       printErr: () => {},
     });
+    activeDoomModule = doomModule;
 
     try {
       doomModule.callMain([
@@ -331,6 +502,9 @@ async function bootChocolateDoom(wadName, wadBytes) {
 
     if (doomTimer !== null) clearInterval(doomTimer);
     doomTimer = setInterval(sendDoomFrame, 33);
+    const initialSnap = readDoomSaveFiles(doomModule);
+    if (initialSnap) lastDoomSaveSig = initialSnap.sig;
+    startAutoSaveLoop();
     return true;
   } catch (err) {
     wadNameEl.textContent = `Error: ${err?.message || err}`;
@@ -345,6 +519,7 @@ async function initDoomApp() {
   const doomApp = document.getElementById("doomApp");
   const wadInput = document.getElementById("wadInput");
   const wadBtn = document.getElementById("wadBtn");
+  const doomSyncSaveBtn = document.getElementById("doomSyncSaveBtn");
   const wadDropZone = document.getElementById("wadDropZone");
   const chooseWadBtn = document.getElementById("chooseWadBtn");
   const doomPlayerWrap = document.getElementById("doomPlayerWrap");
@@ -404,6 +579,11 @@ async function initDoomApp() {
   window.addEventListener("keyup", handleIframeKey, true);
 
   wadBtn.addEventListener("click", () => wadInput.click());
+  doomSyncSaveBtn?.addEventListener("click", async () => {
+    const R = globalThis.HolDOMStrings?.COPY?.runner;
+    const synced = await flushBatterySave(true);
+    flashBtn(doomSyncSaveBtn, synced ? (R?.savedToast || "Saved ✓") : (R?.doomSaveHint || "Esc → Save Game"), 1800);
+  });
   chooseWadBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
     wadInput.click();
@@ -675,8 +855,28 @@ async function loadRetroRomFile(file) {
       gbEmuPtr = gbModule._emulator_new_simple(gbRomPtr, alignedSize, 44100, 4096, 2);
       if (!gbEmuPtr) throw new Error("Invalid GB/GBC ROM");
 
+      currentRomKey = `gb:${name.toLowerCase()}:${bytes.byteLength}`;
+      const savedSram = await HolDOMHistory.loadData(`sram:${currentRomKey}`).catch(() => null);
+      if (savedSram instanceof Uint8Array && savedSram.byteLength > 0) {
+        const fd = gbModule._ext_ram_file_data_new();
+        try {
+          const ptr = gbModule._get_file_data_ptr(fd);
+          const size = gbModule._get_file_data_size(fd);
+          if (size > 0) {
+            const len = Math.min(savedSram.byteLength, size);
+            new Uint8Array(gbModule.HEAPU8.buffer, ptr, len).set(savedSram.subarray(0, len));
+            gbModule._emulator_read_ext_ram(gbEmuPtr, fd);
+          }
+        } finally {
+          gbModule._file_data_delete(fd);
+        }
+      }
+
       gbFbPtr = gbModule._get_frame_buffer_ptr(gbEmuPtr);
       retroSystem = "gb";
+
+      const loadStateBtn = document.getElementById("loadStateBtn");
+      if (loadStateBtn) loadStateBtn.style.display = "";
 
       retroCanvas.width = GB_WIDTH;
       retroCanvas.height = GB_HEIGHT;
@@ -689,6 +889,7 @@ async function loadRetroRomFile(file) {
       running = true;
       paused = false;
       gbLastSec = 0;
+      startAutoSaveLoop();
       syncBoundKeysToHost();
       sendToParent({ type: "romLoaded", name, width: GB_WIDTH, height: GB_HEIGHT });
       retroCanvas.focus();
@@ -701,9 +902,24 @@ async function loadRetroRomFile(file) {
       }
       mod.HEAPU8.set(bytes, romPtr);
       mod._loadRom(bytes.byteLength);
+
+      currentRomKey = `gba:${name.toLowerCase()}:${bytes.byteLength}`;
+      const savedGbaSram = await HolDOMHistory.loadData(`sram:${currentRomKey}`).catch(() => null);
+      if (savedGbaSram instanceof Uint8Array && savedGbaSram.byteLength > 0) {
+        const savePtr = mod._getBuffer(0);
+        const len = Math.min(savedGbaSram.byteLength, GBA_SAVE_SIZE);
+        mod.HEAPU8.set(savedGbaSram.subarray(0, len), savePtr);
+      }
+
       if (typeof mod._resetCpu === "function") {
         mod._resetCpu();
       }
+      if (typeof mod._updateSaveBufState === "function") {
+        mod._updateSaveBufState();
+      }
+
+      const loadStateBtn = document.getElementById("loadStateBtn");
+      if (loadStateBtn) loadStateBtn.style.display = "none";
 
       retroCanvas.width = GBA_WIDTH;
       retroCanvas.height = GBA_HEIGHT;
@@ -720,6 +936,7 @@ async function loadRetroRomFile(file) {
       retroNameEl.textContent = `${name} (GBA)`;
       running = true;
       paused = false;
+      startAutoSaveLoop();
       syncBoundKeysToHost();
       sendToParent({ type: "romLoaded", name, width: GBA_WIDTH, height: GBA_HEIGHT });
       retroCanvas.focus();
@@ -766,6 +983,9 @@ async function loadRetroRomFile(file) {
       }
       nesEmu.loadROM(romStr);
       retroSystem = "nes";
+      currentRomKey = `nes:${name.toLowerCase()}:${bytes.byteLength}`;
+      const loadStateBtn = document.getElementById("loadStateBtn");
+      if (loadStateBtn) loadStateBtn.style.display = "";
 
       retroDropZone.style.display = "none";
       retroPlayerWrap.style.display = "flex";
@@ -800,6 +1020,8 @@ function initRetroApp() {
   const retroDropZone = document.getElementById("retroDropZone");
   const chooseRomBtn = document.getElementById("chooseRomBtn");
   const changeRomBtn = document.getElementById("changeRomBtn");
+  const saveStateBtn = document.getElementById("saveStateBtn");
+  const loadStateBtn = document.getElementById("loadStateBtn");
   const retroKeysBtn = document.getElementById("retroKeysBtn");
   const retroKeysPanel = document.getElementById("retroKeysPanel");
   const resetRetroKeysBtn = document.getElementById("resetRetroKeysBtn");
@@ -815,6 +1037,8 @@ function initRetroApp() {
   });
   retroDropZone.addEventListener("click", () => romInput.click());
   changeRomBtn.addEventListener("click", () => romInput.click());
+  saveStateBtn?.addEventListener("click", () => quickSaveState(saveStateBtn));
+  loadStateBtn?.addEventListener("click", () => quickLoadState(loadStateBtn));
 
   romInput.addEventListener("change", () => {
     if (romInput.files && romInput.files[0]) {
@@ -969,6 +1193,8 @@ function initVideoPlayer() {
 }
 
 function stopAll() {
+  flushBatterySave(false);
+  stopAutoSaveLoop();
   running = false;
   if (doomTimer !== null) {
     clearInterval(doomTimer);

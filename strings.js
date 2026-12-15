@@ -169,6 +169,12 @@ const COPY = {
 
     keys: "Keys",
     reset: "Reset",
+    saveState: "Save",
+    loadState: "Load",
+    savedToast: "Saved ✓",
+    loadedToast: "Loaded ✓",
+    noSaveToast: "No save yet",
+    doomSaveHint: "Esc → Save Game",
 
     wadBindingsTitle: "Instructions for demon-related incidents",
     gamepadBindingsTitle: "Instructions for blaming the controller",
