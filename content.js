@@ -1569,7 +1569,7 @@
     runnerIframe.setAttribute("aria-hidden", String(!runnerPanel));
     runnerIframe.tabIndex = runnerPanel ? 0 : -1;
     Object.assign(runnerIframe.style, {
-      width: "320px",
+      width: "100%",
       maxWidth: "100%",
       height: showPreview ? "228px" : "2px",
       opacity: showPreview ? "1" : "0.01",
@@ -2148,9 +2148,9 @@
     }
 
     if (data.type === "reloadWad" && data.buffer) {
-      pendingPickWad = false;
+      pendingPickWad = true;
       pendingCustomWad = { name: data.name || "custom.wad", buffer: data.buffer, lastModified: data.lastModified };
-      setRunnerPanel(null);
+      postToRunner({ type: "stop" });
       if (runnerIframe) {
         runnerIframe.src = chrome.runtime.getURL("runner.html?mode=doom&customWad=1&t=" + Date.now());
       }

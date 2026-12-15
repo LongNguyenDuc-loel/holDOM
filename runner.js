@@ -1019,7 +1019,7 @@ async function loadRetroRomFile(file) {
     } else {
       throw new Error("Unsupported ROM format. Use .gb, .gbc, .gba, or .nes");
     }
-    await rememberFile(file);
+    rememberFile(file);
     return true;
   } catch (err) {
     const msg = err?.message || String(err);
@@ -1359,13 +1359,13 @@ async function openImportedFile(file) {
       document.getElementById("dropZone").style.display = "none";
       document.getElementById("playerWrap").style.display = "flex";
       sendToParent({ type: "videoLoaded", name: file.name });
-      await rememberFile(file);
+      rememberFile(file);
     } else {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (running) {
         sendToParent({ type: "reloadWad", name: file.name, lastModified: file.lastModified, buffer: bytes.buffer }, [bytes.buffer]);
       } else if (await bootChocolateDoom(file.name, bytes)) {
-        await rememberFile(file);
+        rememberFile(file);
       }
     }
   } catch (error) {
