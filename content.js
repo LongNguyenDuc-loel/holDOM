@@ -1229,7 +1229,7 @@
     hudEl.setAttribute("aria-label", "holDOM player controls");
     Object.assign(hudEl.style, {
       position: "fixed",
-      bottom: savedHudPos ? "auto" : "16px",
+      bottom: savedHudPos ? savedHudPos.bottom : "16px",
       right: savedHudPos ? "auto" : "16px",
       left: savedHudPos ? savedHudPos.left : "auto",
       top: savedHudPos ? savedHudPos.top : "auto",
@@ -1270,6 +1270,39 @@
       borderBottom: "1px solid #232329",
     });
 
+    // Keep HUD clamped inside the viewport during drag, resize, or panel expand
+    const HUD_MARGIN = 8;
+    const clampHudToViewport = () => {
+      if (!hudEl) return;
+      const rect = hudEl.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (hudEl.style.left && hudEl.style.left !== "auto") {
+        const maxLeft = Math.max(HUD_MARGIN, vw - rect.width - HUD_MARGIN);
+        const clampedLeft = Math.min(Math.max(HUD_MARGIN, rect.left), maxLeft);
+        if (Math.abs(clampedLeft - rect.left) > 0.5) {
+          hudEl.style.left = `${Math.round(clampedLeft)}px`;
+          hudEl.style.right = "auto";
+        }
+      } else if (rect.left < HUD_MARGIN) {
+        hudEl.style.right = `${HUD_MARGIN}px`;
+      }
+      if (hudEl.style.bottom && hudEl.style.bottom !== "auto") {
+        const curBottom = parseFloat(hudEl.style.bottom) || HUD_MARGIN;
+        const maxBottom = Math.max(HUD_MARGIN, vh - rect.height - HUD_MARGIN);
+        const clampedBottom = Math.min(Math.max(HUD_MARGIN, curBottom), maxBottom);
+        if (Math.abs(clampedBottom - curBottom) > 0.5) {
+          hudEl.style.bottom = `${Math.round(clampedBottom)}px`;
+        }
+      } else if (hudEl.style.top && hudEl.style.top !== "auto") {
+        const maxTop = Math.max(HUD_MARGIN, vh - rect.height - HUD_MARGIN);
+        const clampedTop = Math.min(Math.max(HUD_MARGIN, rect.top), maxTop);
+        if (Math.abs(clampedTop - rect.top) > 0.5) {
+          hudEl.style.top = `${Math.round(clampedTop)}px`;
+        }
+      }
+    };
+
     // Make HUD draggable by its header
     let dragging = false;
     let dragOffsetX = 0;
@@ -1289,19 +1322,47 @@
     });
     const onDragMove = (e) => {
       if (!dragging || !hudEl) return;
-      hudEl.style.left = `${e.clientX - dragOffsetX}px`;
-      hudEl.style.top = `${e.clientY - dragOffsetY}px`;
+      const rect = hudEl.getBoundingClientRect();
+      const maxLeft = Math.max(HUD_MARGIN, window.innerWidth - rect.width - HUD_MARGIN);
+      const maxTop = Math.max(HUD_MARGIN, window.innerHeight - rect.height - HUD_MARGIN);
+      const nextLeft = Math.min(Math.max(HUD_MARGIN, e.clientX - dragOffsetX), maxLeft);
+      const nextTop = Math.min(Math.max(HUD_MARGIN, e.clientY - dragOffsetY), maxTop);
+      hudEl.style.left = `${Math.round(nextLeft)}px`;
+      hudEl.style.top = `${Math.round(nextTop)}px`;
     };
     const onDragUp = () => {
       if (!dragging) return;
       dragging = false;
       header.style.cursor = "grab";
+      if (hudEl) {
+        const rect = hudEl.getBoundingClientRect();
+        // Anchor to bottom when parked in the lower half so expanding panels pop upward
+        if (rect.top + rect.height / 2 > window.innerHeight / 2) {
+          const bottomPx = Math.max(HUD_MARGIN, Math.round(window.innerHeight - rect.bottom));
+          hudEl.style.bottom = `${bottomPx}px`;
+          hudEl.style.top = "auto";
+        }
+        clampHudToViewport();
+      }
     };
     window.addEventListener("mousemove", onDragMove);
     window.addEventListener("mouseup", onDragUp);
+    window.addEventListener("resize", clampHudToViewport);
+    let hudResizeObs = null;
+    if (typeof ResizeObserver === "function") {
+      hudResizeObs = new ResizeObserver(() => {
+        if (!dragging) clampHudToViewport();
+      });
+      hudResizeObs.observe(hudEl);
+    }
     hudEl._cleanupDrag = () => {
       window.removeEventListener("mousemove", onDragMove);
       window.removeEventListener("mouseup", onDragUp);
+      window.removeEventListener("resize", clampHudToViewport);
+      if (hudResizeObs) {
+        hudResizeObs.disconnect();
+        hudResizeObs = null;
+      }
     };
 
     const headerLeft = document.createElement("div");
@@ -1409,7 +1470,11 @@
         e.preventDefault();
         e.stopPropagation();
         if (hudEl && hudEl.style.left && hudEl.style.left !== "auto") {
-          savedHudPos = { left: hudEl.style.left, top: hudEl.style.top };
+          savedHudPos = {
+            left: hudEl.style.left,
+            top: hudEl.style.top || "auto",
+            bottom: hudEl.style.bottom || "auto",
+          };
         }
         runOnCurrent(item.key, null, currentSettings());
       });
@@ -1446,7 +1511,39 @@
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
     });
 
+    let hudMinimized = false;
+    const minSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+    const expSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+    const minBtn = document.createElement("button");
+    minBtn.type = "button";
+    minBtn.title = H?.minimizeTitle || "Minimize HUD";
+    minBtn.setAttribute("aria-label", minBtn.title);
+    minBtn.innerHTML = minSvg;
+    Object.assign(minBtn.style, {
+      width: "24px",
+      height: "24px",
+      background: "transparent",
+      border: "1px solid transparent",
+      borderRadius: "6px",
+      color: "#a1a1aa",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      cursor: "pointer",
+      padding: "0",
+      transition: "background 0.15s, color 0.15s",
+    });
+    minBtn.addEventListener("mouseenter", () => {
+      minBtn.style.background = "#232329";
+      minBtn.style.color = "#f4f4f5";
+    });
+    minBtn.addEventListener("mouseleave", () => {
+      minBtn.style.background = "transparent";
+      minBtn.style.color = hudMinimized ? "#ffc05a" : "#a1a1aa";
+    });
+
     headerRight.appendChild(statusBadge);
+    headerRight.appendChild(minBtn);
     header.appendChild(headerLeft);
     header.appendChild(headerRight);
 
@@ -1786,7 +1883,58 @@
     hudEl.appendChild(fpsWarningEl);
     hudEl.appendChild(settingsBox);
     hudEl.appendChild(btnRow);
+
+    let savedVideoBarDisplay = "";
+    let savedFpsWarnDisplay = "";
+    minBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hudMinimized = !hudMinimized;
+      minBtn.innerHTML = hudMinimized ? expSvg : minSvg;
+      minBtn.title = hudMinimized ? (H?.expandTitle || "Expand HUD") : (H?.minimizeTitle || "Minimize HUD");
+      minBtn.setAttribute("aria-label", minBtn.title);
+      minBtn.style.color = hudMinimized ? "#ffc05a" : "#a1a1aa";
+      header.style.paddingBottom = hudMinimized ? "0px" : "8px";
+      header.style.borderBottom = hudMinimized ? "none" : "1px solid #232329";
+      hudEl.style.gap = hudMinimized ? "0px" : "8px";
+      if (hudMinimized) {
+        modeSwitcherBar.style.display = "none";
+        switcherOpen = false;
+        modeSwitchBtn.setAttribute("aria-expanded", "false");
+        modeCaretSpan.style.transform = "rotate(0deg)";
+        settingsBox.style.display = "none";
+        btnRow.style.display = "none";
+        notice.style.display = "none";
+        if (videoControlBar) {
+          savedVideoBarDisplay = videoControlBar.style.display;
+          videoControlBar.style.display = "none";
+        }
+        if (fpsWarningEl) {
+          savedFpsWarnDisplay = fpsWarningEl.style.display;
+          fpsWarningEl.style.display = "none";
+        }
+        if (runnerIframe) {
+          runnerIframe.style.height = "2px";
+          runnerIframe.style.opacity = "0.01";
+          runnerIframe.style.pointerEvents = "none";
+        }
+      } else {
+        btnRow.style.display = "flex";
+        notice.style.display = "";
+        settingsBox.style.display = settingsOpen ? "flex" : "none";
+        if (videoControlBar && savedVideoBarDisplay) videoControlBar.style.display = savedVideoBarDisplay;
+        if (fpsWarningEl && savedFpsWarnDisplay) fpsWarningEl.style.display = savedFpsWarnDisplay;
+        if (runnerIframe && runnerPanel) {
+          runnerIframe.style.height = "228px";
+          runnerIframe.style.opacity = "1";
+          runnerIframe.style.pointerEvents = "auto";
+        }
+      }
+      clampHudToViewport();
+    });
+
     document.body.appendChild(hudEl);
+    clampHudToViewport();
   }
 
   function removeHud() {
