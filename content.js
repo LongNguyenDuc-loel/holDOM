@@ -82,6 +82,8 @@
   // Picker state
   let hoveredEl = null;
   let previewMatches = [];
+  let pickerMode = "group"; // "group" | "single" | "multi"
+  const customSelectedEls = new Set();
   let pickerBanner = null;
   let styleEl = null;
 
@@ -149,6 +151,12 @@
         outline-offset: 0px !important;
         cursor: crosshair !important;
       }
+      [data-doom-picker-selected="true"] {
+        outline: 2px solid #22c55e !important;
+        outline-offset: 0px !important;
+        box-shadow: inset 0 0 0 2px rgba(34, 197, 94, 0.35) !important;
+        cursor: pointer !important;
+      }
       svg [data-doom-picker-primary="true"] {
         stroke: #ff3b30 !important;
         stroke-width: 2px !important;
@@ -156,6 +164,10 @@
       svg [data-doom-picker-match="true"] {
         stroke: #ff9500 !important;
         stroke-width: 1px !important;
+      }
+      svg [data-doom-picker-selected="true"] {
+        stroke: #22c55e !important;
+        stroke-width: 2px !important;
       }
       [data-doom-everywhere-ui] svg,
       [data-doom-everywhere-ui] svg * {
@@ -353,6 +365,24 @@
     previewMatches = [];
   }
 
+  function clearCustomSelection() {
+    for (const el of customSelectedEls) {
+      el.removeAttribute("data-doom-picker-selected");
+    }
+    customSelectedEls.clear();
+  }
+
+  function updateMultiActionBtn() {
+    if (!pickerBanner) return;
+    const goBtn = pickerBanner.querySelector("#doom-picker-go");
+    if (!goBtn) return;
+    const count = customSelectedEls.size;
+    goBtn.style.display = pickerMode === "multi" ? "inline-flex" : "none";
+    goBtn.disabled = count === 0;
+    goBtn.style.opacity = count === 0 ? "0.45" : "1";
+    goBtn.textContent = count > 0 ? `Play (${count})` : "Select elements";
+  }
+
   function createPickerBanner() {
     removePickerBanner();
     pickerBanner = document.createElement("div");
@@ -371,16 +401,79 @@
       border: "1px solid #b08444",
       borderRadius: "14px",
       maxWidth: "calc(100vw - 28px)",
-      padding: "10px 16px",
+      padding: "8px 14px",
       fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
-      fontSize: "13px",
+      fontSize: "12px",
       fontWeight: "600",
       boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
       display: "flex",
       alignItems: "center",
-      gap: "12px",
+      flexWrap: "wrap",
+      gap: "10px",
       pointerEvents: "auto",
     });
+
+    const modeGroup = document.createElement("div");
+    Object.assign(modeGroup.style, {
+      display: "inline-flex",
+      background: "#1c1c22",
+      border: "1px solid #2e2e38",
+      borderRadius: "8px",
+      padding: "2px",
+      gap: "2px",
+    });
+
+    const modeBtns = {};
+    const modes = [
+      { id: "group", label: "Group", title: "Select matching same-class elements" },
+      { id: "single", label: "Single", title: "Select only the 1 element you click" },
+      { id: "multi", label: "Multi", title: "Click any elements (even different classes) to toggle, then press Play or Enter" },
+    ];
+    const refreshModeButtons = () => {
+      for (const m of modes) {
+        const b = modeBtns[m.id];
+        const active = pickerMode === m.id;
+        b.style.background = active ? "rgba(255, 192, 90, 0.18)" : "transparent";
+        b.style.color = active ? "#ffc05a" : "#a1a1aa";
+        b.style.borderColor = active ? "rgba(255, 192, 90, 0.5)" : "transparent";
+      }
+      updateMultiActionBtn();
+    };
+
+    for (const m of modes) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = m.label;
+      b.title = m.title;
+      Object.assign(b.style, {
+        border: "1px solid transparent",
+        borderRadius: "6px",
+        padding: "3px 8px",
+        fontSize: "11px",
+        fontWeight: "700",
+        cursor: "pointer",
+      });
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        pickerMode = m.id;
+        clearPickerHighlights();
+        if (pickerMode !== "multi") clearCustomSelection();
+        refreshModeButtons();
+        const engineTitle =
+          activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+        if (pickerMode === "single") {
+          updatePickerBanner(`${engineTitle} — Click any single element (ESC to cancel)`);
+        } else if (pickerMode === "multi") {
+          updatePickerBanner(`${engineTitle} — Click elements to select/deselect, then press Play or Enter`);
+        } else {
+          const H = globalThis.HolDOMStrings?.COPY?.hud;
+          updatePickerBanner(`${engineTitle} — ${H?.pickerIdle || "Click any cell, square, or table row (ESC to cancel)"}`);
+        }
+      });
+      modeBtns[m.id] = b;
+      modeGroup.appendChild(b);
+    }
 
     const textSpan = document.createElement("span");
     textSpan.id = "doom-picker-status";
@@ -390,7 +483,33 @@
       activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
     textSpan.textContent = `${engineTitle} — ${H?.pickerIdle || "Click any cell, square, or table row (ESC to cancel)"}`;
 
+    const goBtn = document.createElement("button");
+    goBtn.id = "doom-picker-go";
+    goBtn.type = "button";
+    Object.assign(goBtn.style, {
+      display: "none",
+      alignItems: "center",
+      background: "#ffc05a",
+      color: "#1a1308",
+      border: "none",
+      borderRadius: "6px",
+      padding: "4px 10px",
+      cursor: "pointer",
+      fontSize: "12px",
+      fontWeight: "700",
+    });
+    goBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (customSelectedEls.size === 0) return;
+      const list = Array.from(customSelectedEls).filter((el) => el.isConnected);
+      if (list.length > 0) {
+        launchOnSelection(list, `Custom (${list.length} elements)`, null);
+      }
+    });
+
     const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
     cancelBtn.textContent = "Cancel";
     Object.assign(cancelBtn.style, {
       background: "#2a2a32",
@@ -408,8 +527,11 @@
       stopPicker();
     });
 
+    pickerBanner.appendChild(modeGroup);
     pickerBanner.appendChild(textSpan);
+    pickerBanner.appendChild(goBtn);
     pickerBanner.appendChild(cancelBtn);
+    refreshModeButtons();
     document.body.appendChild(pickerBanner);
   }
 
@@ -426,16 +548,66 @@
     pickerBanner = null;
   }
 
+  function launchOnSelection(matched, label, selector) {
+    const chosenEngine = activeEngine;
+    const changingDisplay = retargeting;
+    stopPicker(false);
+    if (changingDisplay) {
+      const oldElements = Array.from(pixelElSet).filter(el => el.isConnected);
+      const oldColorMode = colorMode;
+      restorePixels();
+      if (buildPixelGrid(matched, activeSrcWidth, activeSrcHeight)) {
+        activeMatchLabel = label;
+        activeSelector = selector || null;
+        const target = hudEl?.querySelector(".holdom-target");
+        if (target) target.textContent = `Target: ${label}`;
+        startThemeWatcher();
+        if (pendingHistoryId) {
+          postToRunner({ type: "loadHistory", id: pendingHistoryId });
+          pendingHistoryId = null;
+        }
+      } else {
+        buildPixelGrid(oldElements, activeSrcWidth, activeSrcHeight);
+      }
+      colorMode = oldColorMode;
+      syncHudSettings();
+      return;
+    }
+    if (chosenEngine === "video") {
+      startVideoOnPixels(matched, label, selector || null);
+    } else if (chosenEngine === "retro") {
+      startRetroOnPixels(matched, label, selector || null);
+    } else {
+      startDoomOnPixels(matched, label, selector || null);
+    }
+  }
+
   function onPickerMouseMove(e) {
     if (mode !== "picking") return;
     const target = e.target;
     if (target === hoveredEl || isOwnUi(target)) return;
 
     clearPickerHighlights();
-    const result = findPixelElements(target);
     const H = globalThis.HolDOMStrings?.COPY?.hud;
     const engineTitle =
       activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+
+    if (pickerMode === "single" || pickerMode === "multi") {
+      if (!target || target === document.body || target === document.documentElement || !isVisible(target)) return;
+      hoveredEl = target;
+      previewMatches = [target];
+      target.setAttribute("data-doom-picker-primary", "true");
+      const tag = target.tagName.toLowerCase();
+      if (pickerMode === "multi") {
+        const isSel = customSelectedEls.has(target);
+        updatePickerBanner(`${engineTitle} — Click to ${isSel ? "deselect" : "select"} <${tag}> (${customSelectedEls.size} selected)`);
+      } else {
+        updatePickerBanner(`${engineTitle} — Click to run on single <${tag}> (ESC to cancel)`);
+      }
+      return;
+    }
+
+    const result = findPixelElements(target);
     if (!result) {
       updatePickerBanner(`${engineTitle} — ${H?.pickerIdle || "Click any cell, square, or table row (ESC to cancel)"}`);
       return;
@@ -463,40 +635,34 @@
     e.stopPropagation();
     e.stopImmediatePropagation();
 
-    const result = findPixelElements(e.target);
-    if (!result || result.matched.length === 0) return;
+    const target = e.target;
+    if (!target || target === document.body || target === document.documentElement) return;
 
-    const chosenEngine = activeEngine;
-    const changingDisplay = retargeting;
-    stopPicker(false);
-    if (changingDisplay) {
-      const oldElements = Array.from(pixelElSet).filter(el => el.isConnected);
-      const oldColorMode = colorMode;
-      restorePixels();
-      if (buildPixelGrid(result.matched, activeSrcWidth, activeSrcHeight)) {
-        activeMatchLabel = result.label;
-        activeSelector = result.selector || null;
-        const target = hudEl?.querySelector(".holdom-target");
-        if (target) target.textContent = `Target: ${result.label}`;
-        startThemeWatcher();
-        if (pendingHistoryId) {
-          postToRunner({ type: "loadHistory", id: pendingHistoryId });
-          pendingHistoryId = null;
-        }
+    if (pickerMode === "multi") {
+      if (customSelectedEls.has(target)) {
+        customSelectedEls.delete(target);
+        target.removeAttribute("data-doom-picker-selected");
       } else {
-        buildPixelGrid(oldElements, activeSrcWidth, activeSrcHeight);
+        customSelectedEls.add(target);
+        target.setAttribute("data-doom-picker-selected", "true");
       }
-      colorMode = oldColorMode;
-      syncHudSettings();
+      updateMultiActionBtn();
+      const engineTitle =
+        activeEngine === "video" ? "VIDEO PICKER" : activeEngine === "retro" ? "RETRO ROM PICKER" : "DOOM PICKER";
+      updatePickerBanner(`${engineTitle} — ${customSelectedEls.size} selected (click more or press Play / Enter)`);
       return;
     }
-    if (chosenEngine === "video") {
-      startVideoOnPixels(result.matched, result.label, result.selector || null);
-    } else if (chosenEngine === "retro") {
-      startRetroOnPixels(result.matched, result.label, result.selector || null);
-    } else {
-      startDoomOnPixels(result.matched, result.label, result.selector || null);
+
+    if (pickerMode === "single" || e.altKey) {
+      const tag = target.tagName.toLowerCase();
+      launchOnSelection([target], `${tag} (1 element)`, null);
+      return;
     }
+
+    const result = findPixelElements(target);
+    if (!result || result.matched.length === 0) return;
+
+    launchOnSelection(result.matched, result.label, result.selector || null);
   }
 
   function onPickerKeyDown(e) {
@@ -505,6 +671,13 @@
       e.preventDefault();
       e.stopPropagation();
       stopPicker();
+    } else if (e.key === "Enter" && pickerMode === "multi" && customSelectedEls.size > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      const list = Array.from(customSelectedEls).filter((el) => el.isConnected);
+      if (list.length > 0) {
+        launchOnSelection(list, `Custom (${list.length} elements)`, null);
+      }
     }
   }
 
@@ -534,6 +707,7 @@
   function stopPicker(cancelled = true) {
     if (cancelled) pendingHistoryId = null;
     clearPickerHighlights();
+    clearCustomSelection();
     removePickerBanner();
     document.removeEventListener("mousemove", onPickerMouseMove, true);
     document.removeEventListener("click", onPickerClick, true);
